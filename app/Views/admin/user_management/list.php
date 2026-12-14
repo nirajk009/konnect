@@ -11,15 +11,6 @@ if (!defined('BASEPATH'))
 <?php
 $viewname = $this->router->uri->segments[2];
 $path_comman = $this->config->item('admin_base_url') . $viewname . '/';
-$admin_session = $this->session->userdata($this->lang->line('admin_session'));
-
-$condition = "id =".$this->admin_session["id"];
-$role = $this->Common_function_model->getmultiple_tables_records("login_master",array("role_type","chapter_mentor"),"","","",$condition);
-$condition1 = "user_id =".$this->admin_session["id"];
-$chapter_mentor_assignments = $this->Common_function_model->getmultiple_tables_records("chapter_mentor_assignments",array("chapter_id"),"","","",$condition1);
-
-$chaper_array = !empty($chapter_mentor_assignments[0]['chapter_id'])?explode(',',$chapter_mentor_assignments[0]['chapter_id']):array();
-$flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('response');
 ?>
 
 <style>
@@ -61,44 +52,6 @@ $flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('
         background: linear-gradient(135deg, #3b82f6, #2563eb);
     }
 
-    .user-filter-search {
-        margin-top: 0;
-    }
-
-    .user-filter-search .user-filter-label-spacer {
-        display: block;
-        visibility: hidden;
-    }
-
-    .user-filter-search input.search-box {
-        height: 38px;
-    }
-
-    .user-filter-search .searchicn {
-        top: 31px;
-    }
-
-    .user-filter-search .closed {
-        top: 30px;
-    }
-
-    .user-filter-export {
-        margin-top: 0;
-    }
-
-    .user-filter-export .user-filter-label-spacer {
-        display: block;
-        visibility: hidden;
-    }
-
-    .user-filter-export .create_newbtn {
-        position: static !important;
-        float: none;
-        height: 38px;
-        margin: 0;
-        padding: 5px 8px !important;
-    }
-
     @media (max-width: 576px) {
         #user_action_toast {
             top: 72px;
@@ -107,123 +60,106 @@ $flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('
     }
 </style>
 
+<link rel="stylesheet" href="<?= $this->config->item('asset_css') ?>user-management.css?v=1">
 <div id="user_action_toast" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
-<div class="content-page">
-    <!-- Start content -->
+<div class="content-page" id="user-directory">
     <div class="content" id="content">
-      <div class="section-body contain-lg">
         <div class="container-fluid">
-            <div class="row m-t-50">
-                <div class="col-lg-8 page-heading-box">
-                  <h1 class="m-t-0 header-title page-title"><b><?php echo $this->lang->line('user_management') ?></b></h1>
-                  <?php if(!empty($role[0]['role_type']) && $role[0]['role_type'] == 1){ ?>
-                      <div class="import_user">
-                          <button type="button" class="btn btn-xs" title="Import"> 
-                            <i class="fa fa-upload"></i>                        
-                          </button>
-                          Import
-                      </div>
-                  <?php } ?>
+            <div class="directory-heading">
+                <h1 class="page-title"><?= $this->lang->line('user_management') ?></h1>
+                <div class="directory-tools">
+                    <?php if ($this->user_module['add_module'] && $adminRole !== 3) { ?>
+                        <a href="<?= site_url('admin/discard_user_management') ?>"><?= $this->lang->line('discard_user_management') ?></a>
+                    <?php } ?>
+                    <?php if ($adminRole === 1) { ?>
+                        <button class="btn import_user" type="button"><i class="fas fa-upload"></i> Import</button>
+                    <?php } ?>
+                    <button class="btn" type="submit" form="user-filters" name="export" value="Export User"><i class="fas fa-download"></i> Export</button>
+                    <?php if ($this->user_module['add_module']) { ?>
+                        <a class="btn btn-primary" href="<?= $add_link ?>"><i class="fas fa-plus"></i> Add user</a>
+                    <?php } ?>
                 </div>
-                <div class="col-lg-4 page-title-box">
-                  <ol class="breadcrumbs breadcrumb p-0 m-0">
-                     <?php if(!empty($role[0]['role_type']) && ($role[0]['role_type'] == 1 || $role[0]['role_type'] == 2)){ ?>
-                    <li class="breadcrumb-item"><a href="<?php echo $this->config->item('admin_base_url').'dashboard'; ?>"><?php echo $this->lang->line('dashboard') ?></a></li>
-                  <?php } ?>
-                    <li class="breadcrumb-item active"><?php echo $this->lang->line('user_management') ?></li>
-                  </ol>
-                  <?php if($this->user_module['add_module'] == 1){ ?>
-                      <div class="newcls">
-                          <?php if(!empty($role[0]['role_type']) && $role[0]['role_type'] != 3){ ?>
-                        <a class="pull-right create_newbtn " style="position: relative !important;margin-top: 1px;margin-right: 5px;" href="<?php echo $this->config->item("admin_base_url")."discard_user_management"; ?>" class="menu-item"><?php echo $this->lang->line('discard_user_management') ?>
-                        <?php } ?>
-                        <a class="pull-right create_newbtn ml112" style="position: relative !important;margin-right: 5px;margin-top: 1px;" href="<?php echo $add_link; ?>" class="menu-item"><?php echo $this->lang->line('create_new') ?></a></div>
-                  <?php } ?>
+            </div>
+            <div class="directory-panel">
+                <div class="directory-tabs" role="group" aria-label="Show users">
+                    <button type="button" data-pending="0" aria-pressed="<?= $pending ? 'false' : 'true' ?>">All users</button>
+                    <button type="button" data-pending="1" aria-pressed="<?= $pending ? 'true' : 'false' ?>">
+                        <i class="far fa-bell" aria-hidden="true"></i> Pending requests
+                        <span id="pending-count"><?= $summary['pending'] ?></span>
+                    </button>
+                    <button type="button" class="reset-filters">Reset filters</button>
                 </div>
-                <div class="col-lg-12">
-                   <form data-parsley-validate novalidate autocomplete="off" action="<?php echo $this->config->item('admin_base_url').'user_management/exportUSER' ?>" enctype="multipart/form-data" method="post" class="business_form" id="dataform">
-                <div class="col-lg-3 col-sm-5 col-xs-8 search-box-block user-filter-search">
-                  <input class="" type="hidden" name="uri_segment" id="uri_segment" value="0">
-                  <input type="hidden" name="advance_search_id" class="advance_search_id" value="">
-                  <label class="user-filter-label-spacer" aria-hidden="true">Search</label>
-                  <input type="text" class="search-box searchfield" id="searchtext" value="<?php echo $searchtext; ?>" name="searchtext" placeholder="Search" autocomplete="off">
-                  <div class="searchicn"><i class="fa fa-search searchicon" onclick="search_data('contacts','<?php echo $path_comman;?>','search')" aria-hidden="true"></i></div>
-                  <div class="closed"><i class="fa fa-times-circle closeicon <?php if(empty($searchtext)) echo 'hidden'; ?>" onclick="clear_data('<?php echo $path_comman;?>')" aria-hidden="true"></i></div>
-                   <input type="hidden" id="sortfield" name="sortfield" value="<?php if (isset($sortfield)) echo $sortfield; ?>" />
-                    <input type="hidden" id="sortby" name="sortby" value="<?php if (isset($sortby)) echo $sortby; ?>" />
-                  <input type="hidden" name="page_url" id="page_url">
+                <div id="user-updates" role="status" aria-live="polite" hidden>
+                    <i class="fas fa-bell" aria-hidden="true"></i>
+                    <span></span>
+                    <button type="button" class="show-latest">View newest</button>
+                    <button type="button" class="dismiss-update" aria-label="Dismiss notification">&times;</button>
                 </div>
-                <div class="col-lg-3 col-sm-3 col-xs-4">
-                  <div class="form-group">
-                        <label for="heard"><?php echo $this->lang->line('city_name')?> </label>
-                        <select id="city_id" name="city_id" class="form-control chapter_namecls user_listing" required="">
-                            <option value=""><?php echo $this->lang->line('select_city_name')?></option>
-      <?php
-        if(!empty($city_list))
-        {
-          foreach($city_list as $row)
-          {
-          ?>
-          <option value="<?php echo $row['id'] ?>" <?=(!empty($city_id) && $city_id == $row['id'])?'selected="selected"':''?>><?= ucwords($row['city_name']) ?></option>
-          <?php
-          }
-        }
-        ?>
+                <form id="user-filters" autocomplete="off" action="<?= $path_comman ?>exportUSER" method="post">
+                    <input type="hidden" name="pending" id="pending" value="<?= (int) $pending ?>">
+                    <input type="hidden" name="sortfield" id="sortfield" value="<?= esc($sortfield) ?>">
+                    <input type="hidden" name="sortby" id="sortby" value="<?= esc($sortby) ?>">
+                    <div class="directory-search">
+                        <label for="searchtext">Search</label>
+                        <input type="search" id="searchtext" name="searchtext" value="<?= esc($searchtext, 'attr') ?>" placeholder="Name, KRC, email or mobile">
+                        <i class="fas fa-search" aria-hidden="true"></i>
+                    </div>
+                    <div>
+                        <label for="city_id">City</label>
+                        <select id="city_id" name="city_id">
+                            <option value="">All cities</option>
+                            <?php foreach ($city_list as $city) { ?>
+                                <option value="<?= (int) $city['id'] ?>" <?= $city_id == $city['id'] ? 'selected' : '' ?>><?= esc(ucwords($city['city_name'])) ?></option>
+                            <?php } ?>
                         </select>
-                        <div class="error hidden chapter_namecls_error"><?php echo $this->lang->line('please_select_chapter_name')?></div>
-    <label class="error"><?php echo form_error('chapter_name'); ?></label>
                     </div>
-                </div>
-                <div class="col-lg-3 col-sm-3 col-xs-4">
-                  <div class="form-group">
-                        <label for="heard"><?php echo $this->lang->line('chapter_name')?> </label>
-                        <select id="chapter_id" name="chapter_id" class="form-control chapter_namecls user_listing" required="">
-                            <option value=""><?php echo $this->lang->line('select_chapter_name')?></option>
-      <?php
-        if(!empty($chapter_list))
-        {
-          foreach($chapter_list as $row)
-          {
-            if(!empty($chaper_array) && !empty($role[0]['chapter_mentor']) && $role[0]['chapter_mentor'] == 1)
-            {
-              if(in_array($row['id'],$chaper_array))
-              {
-                ?>
-                <option value="<?php echo $row['id'] ?>" <?=(!empty($chapter_id) && $chapter_id == $row['id'])?'selected="selected"':''?>><?= ucwords($row['name']) ?></option>
-                <?php
-              }
-            }
-            else
-            {
-               ?>
-                <option value="<?php echo $row['id'] ?>" <?=(!empty($chapter_id) && $chapter_id == $row['id'])?'selected="selected"':''?>><?= ucwords($row['name']) ?></option>
-                <?php
-            }
-          }
-        }
-        ?>
+                    <div>
+                        <label for="chapter_id">Chapter</label>
+                        <select id="chapter_id" name="chapter_id">
+                            <option value="">All chapters</option>
+                            <?php foreach ($chapter_list as $chapter) { ?>
+                                <option value="<?= (int) $chapter['id'] ?>" <?= $chapter_id == $chapter['id'] ? 'selected' : '' ?>><?= esc(ucwords($chapter['name'])) ?></option>
+                            <?php } ?>
                         </select>
-                        <div class="error hidden chapter_namecls_error"><?php echo $this->lang->line('please_select_chapter_name')?></div>
-    <label class="error"><?php echo form_error('chapter_name'); ?></label>
                     </div>
-                </div>
-                <div class="col-lg-3 col-sm-5 col-xs-8 search-box-block user-filter-export">
-                    <label class="user-filter-label-spacer" aria-hidden="true">Export</label>
-                    <input type="submit" class="create_newbtn" style="border: 1px solid #000000 !important;" name="export" value="Export User">
-                  </div>
-                  </form>
-              </div>
-                <div class="col-lg-12">
-                    <div class="demo-box">
-                          <div id="common_div">
-                            <?= view('admin/' . $viewname . '/ajax_list') ?>
-                          </div>
+                    <div>
+                        <label for="user-sort">Sort by</label>
+                        <div class="sort-controls">
+                            <select id="user-sort">
+                                <?php
+                                $sortOptions = [
+                                    'id' => ['Newest first', 'Oldest first'],
+                                    'first_name' => ['Name Z–A', 'Name A–Z'],
+                                    'unique_code' => ['KRC Z–A', 'KRC A–Z'],
+                                    'chapter_name' => ['Chapter Z–A', 'Chapter A–Z'],
+                                    'forum_name' => ['Circle Z–A', 'Circle A–Z'],
+                                    'city_name' => ['City Z–A', 'City A–Z'],
+                                    'user_type' => ['Role Z–A', 'Role A–Z'],
+                                    'parent_user' => ['Parent Z–A', 'Parent A–Z'],
+                                    'email' => ['Email Z–A', 'Email A–Z'],
+                                    'mobile_primary' => ['Mobile 9–0', 'Mobile 0–9'],
+                                    'status' => ['Status ↓', 'Status ↑'],
+                                ];
+                                foreach ($sortOptions as $field => $labels) {
+                                    $direction = $field === $sortfield ? $sortby : ($field === 'id' ? 'desc' : 'asc');
+                                    ?>
+                                    <option value="<?= $field ?>" data-asc="<?= $labels[1] ?>" data-desc="<?= $labels[0] ?>" <?= $sortfield === $field ? 'selected' : '' ?>>
+                                        <?= $labels[$direction === 'desc' ? 0 : 1] ?>
+                                    </option>
+                                <?php } ?>
+                            </select>
+                            <button type="button" class="btn" id="reverse-sort" title="Reverse sort order" aria-label="Reverse sort order">
+                                <i class="fas fa-sort-amount-<?= $sortby === 'asc' ? 'up' : 'down' ?>" aria-hidden="true"></i>
+                            </button>
+                        </div>
                     </div>
+                </form>
+                <div id="common_div" aria-live="polite">
+                    <?= view('admin/' . $viewname . '/ajax_list') ?>
                 </div>
-              </div>
+            </div>
         </div>
-      </div>
     </div>
 </div>
 

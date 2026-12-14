@@ -1,7 +1,7 @@
 <script type="text/javascript">
 	$(document).ready(function(){
 		var is_chrome = /chrome/.test(navigator.userAgent.toLowerCase());
-		$("input,textarea").prop("autocomplete", is_chrome ? 'disabled' : 'off');
+		$("input:not([type=password]),textarea").prop("autocomplete", is_chrome ? 'disabled' : 'off');
 	});
 
 	$(document).keypress(function(e) {
@@ -341,7 +341,8 @@
 
 		// If any validation error occurred, stop submit and smoothly scroll to first error
 		if(is_error === 1) {
-			var $firstErr = $('.error:not(.hidden)').first();
+			var $firstErr = $('#dataform .error:not(.hidden)').first();
+			$firstErr.closest('details').prop('open', true);
 			if($firstErr.length) {
 				$('html, body').animate({
 					scrollTop: $firstErr.closest('.form-group').offset().top - 100
@@ -357,15 +358,20 @@
 	   SELECT2 & DATEPICKER INITIALIZATION
 	========================================================= */
 
-	$(".user_listing").select2();
+	$(".user_listing").select2({width: "100%"});
 
 	$("#subscription_amount_paid").on("change", function() {
 		var choosePlan = this.value === "1";
 		var planField = $("#membership_plan_field");
-		planField.toggleClass("d-none", !choosePlan);
+		planField.find(".text-danger").prop("hidden", !choosePlan);
+		if ($("#pending-member-request").length) {
+			$(".password-required").prop("hidden", !choosePlan);
+			$(".submitbtncls").text(choosePlan ? "Save and activate" : "Save pending request");
+			$("#payment-note").toggleClass("confirm-payment", choosePlan);
+		}
 		planField.find("select").prop("disabled", !choosePlan).prop("required", choosePlan);
 		planField.find(".user_type_error").addClass("hidden");
-	});
+	}).trigger("change");
 
 	$(document).on('focus', '.select2.select2-container', function (e) {
 		var isOriginalEvent = e.originalEvent;
@@ -440,16 +446,30 @@
 		});
 	});
 
-	$(document).on("change", ".chapter", function(){
-		var chapter_id = $(this).val();
-		var url = "<?php echo $this->config->item('admin_base_url').'user_management/get_forum'; ?>";
-
-		$.ajax({
-			type: "get",
-			url: url,
-			data: { result_type: 'ajax', chapter_id: chapter_id },
-			success: function(html) {
-				$(".forumfieldcls").html(html);
+	var circleRequest;
+	$("#chapter").on("change", function() {
+		var chapterId = this.value;
+		var circle = $("#forum");
+		if (circleRequest) {
+			circleRequest.abort();
+		}
+		circle.empty().append(new Option("Select circle", "")).trigger("change");
+		if (!chapterId) {
+			return;
+		}
+		circleRequest = $.get("<?= $this->config->item('admin_base_url') ?>user_management/get_forum", {
+			result_type: 'ajax',
+			chapter_id: chapterId
+		}).done(function(html) {
+			circle.html(html);
+			if (circle.find("option").length === 1) {
+				circle.find("option").text("No active circles in this chapter");
+			}
+			circle.trigger("change");
+		}).fail(function(xhr, reason) {
+			if (reason !== "abort") {
+				circle.find("option").text("Select chapter again to retry");
+				circle.trigger("change");
 			}
 		});
 	});

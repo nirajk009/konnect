@@ -78,6 +78,9 @@ $flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('
                   return;
               }
 
+              <?php if (isset($summary)) { ?>
+              load_ajax_list();
+              <?php } else { ?>
               $.each(response.deleted_ids || userIds, function (index, userId) {
                   $('#common_div tr[data-user-id="' + userId + '"]').fadeOut(200, function () {
                       $(this).remove();
@@ -88,6 +91,7 @@ $flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('
                   });
               });
 
+              <?php } ?>
               showUserToast(response.message || 'User deleted successfully.', 'success');
           },
           error: function (xhr) {
@@ -107,6 +111,169 @@ $flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('
       });
   <?php endif; ?>
 
+  <?php if (isset($summary)) { ?>
+    var directoryUrl = <?= json_encode($path_comman) ?>;
+    var listRequest;
+    var searchTimer;
+
+    function load_ajax_list(url) {
+        clearTimeout(searchTimer);
+        if (listRequest) {
+            listRequest.abort();
+        }
+        if (!url) {
+            var offset = $('.directory-table').data('offset');
+            url = directoryUrl + (offset || '');
+        }
+        var results = $('#common_div').attr('aria-busy', 'true');
+        listRequest = $.post(url, $('#user-filters').serialize() + '&result_type=ajax')
+            .done(function (html) {
+                if (html.indexOf('class="directory-table"') < 0) {
+                    showUserToast('Please refresh the page and sign in again.', 'error');
+                    return;
+                }
+                results.html(html);
+            })
+            .fail(function (xhr, reason) {
+                if (reason !== 'abort') {
+                    showUserToast('Could not load users. Please try again.', 'error');
+                }
+            })
+            .always(function () {
+                listRequest = null;
+                results.removeAttr('aria-busy');
+            });
+    }
+
+    function showFirstPage() {
+        load_ajax_list(directoryUrl);
+    }
+
+    function selectUserTab(pending) {
+        $('#pending').val(pending);
+        $('.directory-tabs [data-pending]').each(function () {
+            $(this).attr('aria-pressed', this.dataset.pending === String(pending));
+        });
+    }
+
+    function resetUserFilters() {
+        $('#searchtext, #city_id, #chapter_id').val('');
+        $('#user-sort').val('id').trigger('change');
+    }
+
+    function sortUsers(direction) {
+        var field = $('#user-sort').val();
+        $('#sortfield').val(field);
+        $('#sortby').val(direction);
+        $('#reverse-sort i').attr('class', 'fas fa-sort-amount-' + (direction === 'asc' ? 'up' : 'down'));
+        $('#user-sort option').each(function () {
+            var order = this.value === field ? direction : (this.value === 'id' ? 'desc' : 'asc');
+            this.text = this.dataset[order];
+        });
+        showFirstPage();
+    }
+
+    $('#user-sort').on('change', function () {
+        sortUsers(this.value === 'id' ? 'desc' : 'asc');
+    });
+    $('#reverse-sort').on('click', function () {
+        sortUsers($('#sortby').val() === 'desc' ? 'asc' : 'desc');
+    });
+    $('#city_id, #chapter_id').on('change', showFirstPage);
+    $('#searchtext').on('input', function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(showFirstPage, 300);
+    }).on('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            showFirstPage();
+        }
+    });
+    $('.directory-tabs [data-pending]').on('click', function () {
+        selectUserTab(this.dataset.pending);
+        showFirstPage();
+    });
+    $('.reset-filters').on('click', resetUserFilters);
+    $('#common_div').on('click', '#common_tb a', function (event) {
+        event.preventDefault();
+        if (this.getAttribute('href') !== '#') {
+            load_ajax_list(this.href);
+        }
+    });
+
+    <?php if (!empty($this->user_module['list_module'])) { ?>
+    (function () {
+        var previous = <?= json_encode($summary) ?>;
+        var notice = $('#user-updates');
+        var delay = 1000;
+        var timer;
+        var checking = false;
+        var stopped = false;
+
+        notice.find('.dismiss-update').on('click', function () {
+            notice.prop('hidden', true);
+        });
+        notice.find('.show-latest').on('click', function () {
+            selectUserTab(notice.data('pending'));
+            resetUserFilters();
+            notice.prop('hidden', true);
+        });
+
+        function updateDirectory(current) {
+            var added = current.latest > previous.latest;
+            var requested = current.latest_request > previous.latest_request;
+            var changed = current.latest !== previous.latest || current.pending !== previous.pending;
+            previous = current;
+            if (!changed && !requested) {
+                return;
+            }
+            $('#pending-count').text(current.pending);
+            var idle = !listRequest && !$('#searchtext').val() && !$('#city_id').val() && !$('#chapter_id').val()
+                && $('#sortfield').val() === 'id' && $('#sortby').val() === 'desc' && $('.directory-table').data('offset') === 0
+                && !$('#common_div :focus, .dropdown-menu.show, .modal:visible, #confirmOverlay').length;
+            if (idle) {
+                showFirstPage();
+            }
+            if (added || requested) {
+                notice.data('pending', requested ? 1 : 0);
+                notice.find('span').text(requested ? 'New member request received.' : 'A new user was added.');
+                notice.prop('hidden', false);
+            }
+        }
+
+        function checkForUsers() {
+            clearTimeout(timer);
+            if (document.hidden || checking || stopped) {
+                return;
+            }
+            checking = true;
+            $.ajax({
+                url: directoryUrl + 'updates',
+                dataType: 'json',
+                timeout: 8000,
+                global: false
+            }).done(function (current) {
+                delay = 1000;
+                updateDirectory(current);
+            }).fail(function (xhr, reason) {
+                if (xhr.status === 401 || xhr.status === 403 || reason === 'parsererror') {
+                    stopped = true;
+                    showUserToast('Live updates paused. Refresh to sign in again.', 'info');
+                }
+                delay = Math.min(delay * 2, 30000);
+            }).always(function () {
+                checking = false;
+                if (!document.hidden && !stopped) {
+                    timer = setTimeout(checkForUsers, delay);
+                }
+            });
+        }
+
+        document.addEventListener('visibilitychange', checkForUsers);
+        timer = setTimeout(checkForUsers, delay);
+    })();
+    <?php } ?>
+  <?php } else { ?>
   <?php
     if(!empty($searchsort_session['uri_segment']) && (isset($page) && $page == 1))
     {   
@@ -299,6 +466,8 @@ $flash = !empty($flash_response) ? $flash_response : $this->session->flashdata('
         $("#cnt_selected").text("0 Record(s) Selected");
         arraydatacount = 0;
     }
+
+  <?php } ?>
 
     $(document).on("click",".record_status",function(e){
       var id = $(this).data("value");

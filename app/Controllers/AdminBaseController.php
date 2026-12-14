@@ -103,6 +103,11 @@ class AdminBaseController extends BaseController
         $segments = $uri->getSegments();
         $module_name = !empty($segments[1]) ? $segments[1] : '';
 
+        // A background check must not reset filters in another admin tab.
+        if ($module_name === 'user_management' && ($segments[2] ?? '') === 'updates') {
+            return;
+        }
+
         $moduleSessions = [
             'user_management'                  => 'user_master_sortsearchpage_data',
             'country_management'               => 'country_sortsearchpage_data',

@@ -44,147 +44,149 @@ class User_management_control extends AdminBaseController {
       $this->common_index();
     }
 
-    public function common_index() {
-        //prd(get_categories());
-        $searchtext = '';
-        $perpage = '';
-        $searchtext = $this->input->post('searchtext');
-        $sortfield = $this->input->post('sortfield');
-        $sortby = $this->input->post('sortby');
-        $perpage = $this->input->post('perpage');
-        $allflag = $this->input->post('allflag');
-        $chapter_id = $this->input->post("chapter_id");
-        $city_id = $this->input->post("city_id");
-        if (!empty($allflag) && ($allflag == 'all' || $allflag == 'changesorting' || $allflag == 'changesearch')) {
-            $this->session->unset_userdata('user_master_sortsearchpage_data');
+    private const PENDING_REQUEST = 'lm.member_inviter_id > 0 AND COALESCE(lm.subscription_amount_paid, 0) <> 1';
+
+    private const USER_SORTS = [
+        'id' => 'lm.id',
+        'first_name' => 'lm.first_name',
+        'unique_code' => 'lm.unique_code',
+        'user_type' => 'usr.name',
+        'chapter_name' => 'chapter_name',
+        'forum_name' => 'forum_name',
+        'email' => 'lm.email',
+        'mobile_primary' => 'lm.mobile_primary',
+        'city_name' => 'c.city_name',
+        'parent_user' => 'lmp.first_name',
+        'status' => 'lm.status',
+    ];
+
+    // Keep the list, pending count and live updates within the same chapter or circle.
+    private function userListScope($export = false)
+    {
+        $id = (int) $this->admin_session['id'];
+        $admin = $this->db->query("SELECT role_type, chapter_mentor FROM login_master WHERE id = $id")->row_array();
+        $role = (int) ($admin['role_type'] ?? 0);
+        $where = 'lm.role_type != 8 AND lm.is_deleted = 0';
+        $chapters = [];
+        $join = '';
+
+        if (in_array($role, [3, 4, 5, 6], true)) {
+            $join = ' JOIN user_chapter_forum_transaction ucft ON ucft.user_id = lm.id';
+            // Exports retain their existing single-chapter restriction.
+            if (!$export && $role === 3 && !empty($admin['chapter_mentor'])) {
+                $assignment = $this->db->query("SELECT chapter_id FROM chapter_mentor_assignments WHERE user_id = $id LIMIT 1")->row_array();
+                $chapters = array_filter(array_map('intval', explode(',', $assignment['chapter_id'] ?? '')));
+                $where .= $chapters ? ' AND ucft.chapter_id IN ('.implode(',', $chapters).')' : ' AND 1 = 0';
+            } else {
+                $field = $role <= 4 ? 'chapter_id' : 'forum_id';
+                $assignment = $this->db->query("SELECT $field FROM user_chapter_forum_transaction WHERE user_id = $id LIMIT 1")->row_array();
+                $where .= !empty($assignment[$field]) ? " AND ucft.$field = ".(int) $assignment[$field] : ' AND 1 = 0';
+            }
+        } elseif ($role === 7) {
+            $where .= ' AND lm.id = '.$id;
+        } elseif (!$role) {
+            $where .= ' AND 1 = 0';
         }
-        $data['sortfield'] = 'id';
-        $data['sortby'] = 'desc';
-        $searchsort_session = $this->session->userdata('user_master_sortsearchpage_data');
+
+        return [
+            'where' => $where,
+            'join' => $join,
+            'chapters' => $chapters,
+            'role' => $role,
+            'mentor' => !empty($admin['chapter_mentor']),
+        ];
+    }
+
+    private function userListFilter($scope, $pending, $chapter_id, $city_id, $searchtext)
+    {
+        $where = $scope['where'];
+        if ($pending) {
+            $where .= ' AND '.self::PENDING_REQUEST;
+        }
+        if ($chapter_id) {
+            $where .= ' AND ucft.chapter_id = '.$chapter_id;
+        }
+        if ($city_id) {
+            $where .= ' AND lm.city_id = '.$city_id;
+        }
+        if ($searchtext !== '') {
+            $searchkeyword = $this->db->escape_str($searchtext);
+            $where .= ' and (concat_ws(" ",lm.first_name,lm.last_name) LIKE "%' . $searchkeyword . '%" OR
+               lm.unique_code LIKE "%' . $searchkeyword . '%" OR
+               fm.name LIKE "%' . $searchkeyword . '%" OR
+               cm.name LIKE "%' . $searchkeyword . '%" OR
+               usr.name LIKE "%' . $searchkeyword . '%" OR
+               lm.email LIKE "%' . $searchkeyword . '%" OR
+               lm.mobile_primary LIKE "%' . $searchkeyword . '%" OR
+               c.city_name LIKE "%' . $searchkeyword . '%" OR
+               concat_ws(" ",lmp.first_name,lmp.last_name) LIKE "%' . $searchkeyword . '%"
+            )';
+        }
+        return $where;
+    }
+
+    private function userListSummary($scope)
+    {
+        $pending = self::PENDING_REQUEST;
+        $row = $this->db->query("SELECT MAX(lm.id) AS latest,
+            COUNT(DISTINCT CASE WHEN $pending THEN lm.id END) AS pending,
+            MAX(CASE WHEN $pending THEN lm.id END) AS latest_request
+            FROM login_master lm".$scope['join']." WHERE ".$scope['where'])->row_array();
+
+        return array_map('intval', $row);
+    }
+
+    public function updates_get()
+    {
+        if (empty($this->user_module['list_module'])) {
+            return $this->response->setStatusCode(403)->setJSON(['error' => 'Access denied']);
+        }
+
+        return $this->response->noCache()->setJSON($this->userListSummary($this->userListScope()));
+    }
+
+    public function common_index() {
+        $saved = $this->session->userdata('user_master_sortsearchpage_data') ?: [];
+        $ajax = $this->input->post('result_type') === 'ajax';
+        $sortfield = $this->input->post('sortfield') ?? $saved['sortfield'] ?? 'id';
+        $sortby = $this->input->post('sortby') ?? $saved['sortby'] ?? 'desc';
+        if (!is_string($sortfield) || !isset(self::USER_SORTS[$sortfield])) {
+            $sortfield = 'id';
+            $sortby = 'desc';
+        }
+        $sortby = $sortby === 'asc' ? 'asc' : 'desc';
+        $order = [self::USER_SORTS[$sortfield] => $sortby];
+        if ($sortfield === 'first_name') {
+            $order['lm.last_name'] = $sortby;
+        } elseif ($sortfield === 'parent_user') {
+            $order['lmp.last_name'] = $sortby;
+        }
+        $order += ['lm.id' => 'desc'];
+
+        $searchtext = trim($this->input->post('searchtext') ?? $saved['searchtext'] ?? '');
+        $city_id = (int) ($this->input->post('city_id') ?? $saved['city_id'] ?? 0);
+        $chapter_id = (int) ($this->input->post('chapter_id') ?? $saved['chapter_id'] ?? 0);
+        $pending = (int) ($this->input->post('pending') ?? $saved['pending'] ?? 0) === 1;
+        $uri_segment = (int) ($this->uri->segment(3) ?: ($ajax ? 0 : ($saved['uri_segment'] ?? 0)));
 
         $config = config_pagination();
         $config['first_link'] = false;
         $config['last_link'] = false;
         $config['num_links'] = 2;
-
-        if (!empty($sortfield) && !empty($sortby)) {
-            $data['sortfield'] = $sortfield;
-            $data['sortby'] = $sortby;
-        } else {
-            if (!empty($searchsort_session['sortfield'])) {
-                if (!empty($searchsort_session['sortby'])) {
-                    $data['sortfield'] = $searchsort_session['sortfield'];
-                    $data['sortby'] = $searchsort_session['sortby'];
-                    $sortfield = $searchsort_session['sortfield'];
-                    $sortby = $searchsort_session['sortby'];
-                }
-            } else {
-                $sortfield = 'id';
-                $sortby = 'desc';
-            }
-        }
-        if (!empty($searchtext)) {
-            $data['searchtext'] = $searchtext;
-        } else {
-            if (empty($allflag)) {
-                if (!empty($searchsort_session['searchtext'])) {
-                    $data['searchtext'] = $searchsort_session['searchtext'];
-                    $searchtext = $data['searchtext'];
-                } else {
-                    $data['searchtext'] = '';
-                }
-            } else {
-                $data['searchtext'] = '';
-            }
-
-        }
-         if (!empty($city_id)) {
-            $data['city_id'] = $city_id;
-        } else {
-            if (empty($allflag)) {
-                if (!empty($searchsort_session['city_id'])) {
-                    $data['city_id'] = $searchsort_session['city_id'];
-                    $city_id = $data['city_id'];
-                } else {
-                    $data['city_id'] = '';
-                }
-            } else {
-                $data['city_id'] = '';
-            }
-
-        }
-         if (!empty($chapter_id)) {
-            $data['chapter_id'] = $chapter_id;
-        } else {
-            if (empty($allflag)) {
-                if (!empty($searchsort_session['chapter_id'])) {
-                    $data['chapter_id'] = $searchsort_session['chapter_id'];
-                    $chapter_id = $data['chapter_id'];
-                } else {
-                    $data['chapter_id'] = '';
-                }
-            } else {
-                $data['chapter_id'] = '';
-            }
-
-        }
-
-        if (!empty($perpage) && $perpage != 'null') {
-            $data['perpage'] = $perpage;
-            $config['per_page'] = $perpage;
-        } else {
-            if (!empty($searchsort_session['perpage'])) {
-                $data['perpage'] = trim($searchsort_session['perpage']);
-                $config['per_page'] = trim($searchsort_session['perpage']);
-            } else {
-                $config['per_page'] = PAGINATION_SIZE;
-                $data['perpage'] = PAGINATION_SIZE;
-            }
-        }
+        $config['per_page'] = PAGINATION_SIZE;
         $config['base_url'] = site_url($this->user_type . '/' . $this->viewname);
-        $config['is_ajax_paging'] = TRUE; // default FALSE
-        $config['paging_function'] = 'ajax_paging'; // Your jQuery paging
-        if (!empty($allflag) && ($allflag == 'all' || $allflag == 'changesorting' || $allflag == 'changesearch')) {
-            $config['uri_segment'] = 0;
-            $uri_segment = 0;
+        $config['is_ajax_paging'] = true;
+        $config['paging_function'] = 'ajax_paging';
+        $config['uri_segment'] = 3;
 
-        } else {
-            $config['uri_segment'] = 3;
-            $uri_segment = $this->uri->segment(3);
-
+        $data = compact('sortfield', 'sortby', 'searchtext', 'city_id', 'chapter_id', 'pending', 'uri_segment');
+        $data['perpage'] = $config['per_page'];
+        $scope = $this->userListScope();
+        $data['adminRole'] = $scope['role'];
+        $data['isMentor'] = $scope['mentor'];
+        if (!$ajax) {
+            $data['summary'] = $this->userListSummary($scope);
         }
-        if (!empty($uri_segment)) {
-            $data['uri_segment'] = $uri_segment;
-            } else {
-                if (empty($allflag)) {
-                    if (!empty($searchsort_session['uri_segment'])) {
-                        if(empty($uri_segment) && $this->input->post('result_type') == 'ajax')
-                        {
-                             $data['uri_segment'] = '';
-                             $uri_segment = '';
-                        }
-                        else
-                        {
-                             $data['uri_segment'] = $searchsort_session['uri_segment'];
-                            $uri_segment = $data['uri_segment'];
-                        }
-                       
-                    } else {
-                        $data['uri_segment'] = '';
-                    }
-                } else {
-                    $data['uri_segment'] = '';
-                }
-            }
-        $condition = "lm.id = ".$this->admin_session['id'];
-
-        $user_role = $this->Common_function_model->getmultiple_tables_records("login_master as lm",array("lm.id","lm.role_type","lm.chapter_mentor"),"","","",$condition);
-
-        $condition = "user_id = ".$this->admin_session['id'];
-    
-        $user_chapter_forum = $this->Common_function_model->getmultiple_tables_records("user_chapter_forum_transaction",array("id","user_id","role_type","chapter_id","forum_id"),"","","",$condition);
-
-        //pr($user_chapter_forum); exit;
 
         $fields = array(
           'lm.id',
@@ -206,14 +208,9 @@ class User_management_control extends AdminBaseController {
           'lm.role_type',
           'lm.user_badge',
           "lm.unique_code",
-          "fm.name as forum_name",
-          "cm.name as chapter_name",
-          "cmn.area_name",
+          "MAX(fm.name) as forum_name",
+          "MAX(cm.name) as chapter_name",
           "ut.subscription_amount",
-          "fm.id as forum_id",
-          "cm.id as chapter_id",
-          "ui.renewal_wallat_amount",
-          "c.membership_rate",
           "c.city_name",
           "usr.name as role_name"
         );
@@ -223,57 +220,11 @@ class User_management_control extends AdminBaseController {
             "chapter_management as cm" =>  "cm.id = ucft.chapter_id",
             "user_role as usr"  =>  "usr.id = lm.role_type",
             "user_type as ut"  =>  "ut.id = lm.type_of_user",
-            "user_income as ui"  =>  "lm.id = ui.user_id",
-            "area_management as cmn"  =>  "lm.area_id = cmn.id",
             "city_management as c"  =>  "c.id = lm.city_id",
             "login_master as lmp"  =>  "lm.parent_user = lmp.id"
         );
 
-        $where = 'lm.role_type != 8 and lm.is_deleted = 0';
-
-        if(!empty($user_chapter_forum)){
-          if($user_role[0]['role_type'] == 3 || $user_role[0]['role_type'] == 4){
-            if($user_role[0]['role_type'] == 3 && $user_role[0]['chapter_mentor']  == '1')
-            {
-              
-                $condition1 = "user_id =".$this->admin_session["id"];
-                $chapter_mentor_assignments = $this->Common_function_model->getmultiple_tables_records("chapter_mentor_assignments",array("chapter_id"),"","","",$condition1);
-
-                   $chaper_array = !empty($chapter_mentor_assignments[0]['chapter_id'])?$chapter_mentor_assignments[0]['chapter_id']:array();
-              $where .= " and ucft.chapter_id in (".$chapter_mentor_assignments[0]['chapter_id'].")";
-            }
-            else
-            {
-                $where .= " and ucft.chapter_id = ".$user_chapter_forum[0]['chapter_id'];
-            }
-          }
-          else if($user_role[0]['role_type'] == 5 || $user_role[0]['role_type'] == 6){
-              $where .= " and ucft.forum_id = ".$user_chapter_forum[0]['forum_id'];
-          }
-          else if($user_role[0]['role_type'] == 7){
-            $where .= " and lm.id = ".$this->admin_session['id'];
-          }
-        }
-        if (!empty($chapter_id)){
-            
-            $where .= ' and ucft.chapter_id = '.$chapter_id; 
-        }
-        if (!empty($city_id)){
-            $where .= ' and lm.city_id = '.$city_id; 
-        }
-        if (!empty($searchtext)) {
-            $searchkeyword = mysqli_real_escape_string($this->db->conn_id, (trim(stripslashes($searchtext))));
-            $where .= ' and (concat_ws(" ",lm.first_name,lm.last_name) LIKE "%' . $searchkeyword . '%" OR
-               lm.unique_code LIKE "%' . $searchkeyword . '%" OR
-               fm.name LIKE "%' . $searchkeyword . '%" OR
-               cm.name LIKE "%' . $searchkeyword . '%" OR
-               usr.name LIKE "%' . $searchkeyword . '%" OR
-               lm.email LIKE "%' . $searchkeyword . '%" OR
-               lm.mobile_primary LIKE "%' . $searchkeyword . '%" OR
-               c.city_name LIKE "%' . $searchkeyword . '%" OR
-               concat_ws(" ",lmp.first_name,lmp.last_name) LIKE "%' . $searchkeyword . '%"
-            )';
-        }
+        $where = $this->userListFilter($scope, $pending, $chapter_id, $city_id, $searchtext);
 
         $q_data_all = array(
             "table" => 'login_master as lm',
@@ -281,31 +232,28 @@ class User_management_control extends AdminBaseController {
             "num" => $config['per_page'],
             "join_tables" =>  $join_tables,
             "join_type" =>  "left",
-            "offset" => $uri_segment,
-            "orderby" => $sortfield,
-            "sort" => $sortby,
+            "orderby" => $order,
             "wherestring" => $where,
             "group_by"  =>  "lm.id"
         );
+        $counts = $this->Common_function_model->getmultiple_tables([
+            'table' => 'login_master as lm',
+            'fields' => ['COUNT(DISTINCT lm.id) AS total'],
+            'join_tables' => $join_tables,
+            'join_type' => 'left',
+            'wherestring' => $where,
+        ]);
+        $total = (int) $counts[0]['total'];
+        if ($uri_segment < 0 || $uri_segment >= $total) {
+            $uri_segment = 0;
+        }
+        $config['cur_page'] = $uri_segment;
+        $config['total_rows'] = $total;
+        $q_data_all['offset'] = $uri_segment;
         $data['datalist'] = $this->Common_function_model->getmultiple_tables($q_data_all);
-        $q_data_all['offset'] = '';
-        $q_data_all['num'] = '';
-        $q_data_all['totalrow'] = '1';
-        $config['total_rows'] = $this->Common_function_model->getmultiple_tables($q_data_all);
-
-        $start_no = (!empty($uri_segment) ? $uri_segment  : 0);
-        $end_no = (($start_no) + $data['perpage']);
-
-        if(!empty($config['total_rows']))
-        {
-            if($config['total_rows'] <= $end_no)
-            {
-                $data['available_record'] = "Showing ".(($start_no) + 1)." to ".$config['total_rows']." of ".$config['total_rows'];
-            }
-            else
-            {
-                $data['available_record'] = "Showing ".(($start_no) + 1)." to ".$end_no." of ".$config['total_rows'];
-            }
+        if ($total) {
+            $end = min($total, $uri_segment + $data['perpage']);
+            $data['available_record'] = 'Showing '.($uri_segment + 1).' to '.$end.' of '.$total;
         }
 
         $data["title"] = "User Management";
@@ -315,31 +263,25 @@ class User_management_control extends AdminBaseController {
         $this->pagination->initialize($config);
         $data['pagination'] = $this->pagination->create_links();
 
-        $user_master_sortsearchpage_data = array(
-            'sortfield' => $data['sortfield'],
-            'sortby' => $data['sortby'],
-            'searchtext' => $data['searchtext'],
-            'city_id' => $data['city_id'],
-            'chapter_id' => $data['chapter_id'],
-            'perpage' => trim($data['perpage']),
-            'uri_segment' =>  $uri_segment,
-            'total_rows' => $config['total_rows']
-        );
-        $this->session->set_userdata('user_master_sortsearchpage_data', $user_master_sortsearchpage_data);
-        $data['uri_segment'] = $uri_segment;
-
-        $data['city_list'] = $this->common_function_model->getmultiple_tables_records("city_management",array("id","city_name"),"","","","","","","","city_name","asc");
-        $fields = array("id","name");
-        $chap_condition =!empty($chapter_mentor_assignments[0]['chapter_id'])? " and id in (".$chapter_mentor_assignments[0]['chapter_id'].")":'';
-        $condition = "status = 1".$chap_condition;
-        $data["chapter_list"] = $this->common_function_model->getmultiple_tables_records("chapter_management",$fields,"","","",$condition,"","","","id","desc");
+        $saved = compact('sortfield', 'sortby', 'searchtext', 'city_id', 'chapter_id', 'pending', 'uri_segment');
+        $saved['perpage'] = $data['perpage'];
+        $saved['total_rows'] = $config['total_rows'];
+        $this->session->set_userdata('user_master_sortsearchpage_data', $saved);
+        if (!$ajax) {
+            $data['city_list'] = $this->common_function_model->getmultiple_tables_records("city_management", ["id","city_name"],"","","","","","","","city_name","asc");
+            $condition = 'status = 1';
+            if ($scope['chapters']) {
+                $condition .= ' AND id IN ('.implode(',', $scope['chapters']).')';
+            }
+            $data['chapter_list'] = $this->common_function_model->getmultiple_tables_records("chapter_management", ["id","name"],"","","",$condition,"","","","name","asc");
+        }
         $flash_response = $this->session->flashdata('response');
         if (is_object($flash_response) && method_exists($flash_response, 'toArray')) {
             $flash_response = $flash_response->toArray();
         }
         $data['flash_response'] = $flash_response;
 
-        if ($this->input->post('result_type') == 'ajax') {
+        if ($ajax) {
             $this->load->view($this->user_type . '/' . $this->viewname . '/ajax_list', $data);
         } else {
             $data['main_content'] = $this->user_type . '/' . $this->viewname . "/list";
@@ -4060,135 +4002,20 @@ class User_management_control extends AdminBaseController {
       @Output: - export
       @Date: 29-9-2021
      */
-    public function exportUSER_post(){ 
-       
-       // get data 
-        $searchtext = '';
-        $perpage = '';
-        $searchtext = $this->input->post('searchtext');
-         $sortfield = $this->input->post('sortfield');
-         $sortby = $this->input->post('sortby');
-         $perpage = $this->input->post('perpage');
-         $allflag = $this->input->post('allflag');
-         $chapter_id = $this->input->post("chapter_id");
-        $city_id = $this->input->post("city_id");
-       
-        if (!empty($allflag) && ($allflag == 'all' || $allflag == 'changesorting' || $allflag == 'changesearch')) {
-            $this->session->unset_userdata('user_master_sortsearchpage_data');
-        }
-        $data['sortfield'] = 'lm.id';
-        $data['sortby'] = 'desc';
-        $searchsort_session = $this->session->userdata('user_master_sortsearchpage_data');
-
-        $config = config_pagination();
-
-        if (!empty($sortfield) && !empty($sortby)) {
-            $data['sortfield'] = $sortfield;
-            $data['sortby'] = $sortby;
-        } else {
-            if (!empty($searchsort_session['sortfield'])) {
-                if (!empty($searchsort_session['sortby'])) {
-                    $data['sortfield'] = $searchsort_session['sortfield'];
-                    $data['sortby'] = $searchsort_session['sortby'];
-                    $sortfield = $searchsort_session['sortfield'];
-                    $sortby = $searchsort_session['sortby'];
-                }
-            } else {
-                $sortfield = 'lm.id';
-                $sortby = 'desc';
-            }
-        }
-        if (!empty($searchtext)) {
-            $data['searchtext'] = $searchtext;
-        } else {
-            if (empty($allflag)) {
-                if (!empty($searchsort_session['searchtext'])) {
-                    $data['searchtext'] = $searchsort_session['searchtext'];
-                    $searchtext = $data['searchtext'];
-                } else {
-                    $data['searchtext'] = '';
-                }
-            } else {
-                $data['searchtext'] = '';
-            }
-
-        }
-
-        if (!empty($perpage) && $perpage != 'null') {
-            $data['perpage'] = $perpage;
-            $config['per_page'] = $perpage;
-        } else {
-            if (!empty($searchsort_session['perpage'])) {
-                $data['perpage'] = trim($searchsort_session['perpage']);
-                $config['per_page'] = trim($searchsort_session['perpage']);
-            } else {
-                $config['per_page'] = PAGINATION_SIZE;
-                $data['perpage'] = PAGINATION_SIZE;
-            }
-        }
-        $config['base_url'] = site_url($this->user_type . '/' . $this->viewname);
-        $config['is_ajax_paging'] = TRUE; // default FALSE
-        $config['paging_function'] = 'ajax_paging'; // Your jQuery paging
-        if (!empty($allflag) && ($allflag == 'all' || $allflag == 'changesorting' || $allflag == 'changesearch')) {
-            $config['uri_segment'] = 0;
-            $uri_segment = 0;
-
-        } else {
-            $config['uri_segment'] = 3;
-            $uri_segment = $this->uri->segment(3);
-
-        }
-        if (!empty($uri_segment)) {
-            $data['uri_segment'] = $uri_segment;
-            } else {
-                if (empty($allflag)) {
-                    if (!empty($searchsort_session['uri_segment'])) {
-                        $data['uri_segment'] = $searchsort_session['uri_segment'];
-                        $uri_segment = $data['uri_segment'];
-                    } else {
-                        $data['uri_segment'] = '';
-                    }
-                } else {
-                    $data['uri_segment'] = '';
-                }
-            }
-        $condition = "lm.id = ".$this->admin_session['id'];
-
-        $user_role = $this->Common_function_model->getmultiple_tables_records("login_master as lm",array("lm.id","lm.role_type"),"","","",$condition);
-
-        $condition = "user_id = ".$this->admin_session['id'];
-    
-        $user_chapter_forum = $this->Common_function_model->getmultiple_tables_records("user_chapter_forum_transaction",array("id","user_id","role_type","chapter_id","forum_id"),"","","",$condition);
-
-        //pr($user_chapter_forum); exit;
-
-       /* $fields = array(
-          'concat(lmp.first_name," ",lmp.last_name) as name',
-          'concat(lmp.first_name," ",lmp.last_name) as parent_user',
-          'lmp.status as parent_status',
-          'lm.email',
-          'lm.status',
-          'lm.mobile_primary',
-          'lm.profile_photo',
-          'lm.role_type',
-          'lm.user_badge',
-          "lm.unique_code",
-          "fm.name as forum_name",
-          "cm.name as chapter_name",
-          "cmn.area_name",
-          "ut.subscription_amount",
-          "fm.id as forum_id",
-          "cm.id as chapter_id",
-          "ui.renewal_wallat_amount",
-          "c.membership_rate"
-        );*/
-         $fields = array(
+    public function exportUSER_post(){
+        $scope = $this->userListScope(true);
+        $chapter_id = (int) $this->input->post('chapter_id');
+        $city_id = (int) $this->input->post('city_id');
+        $searchtext = trim($this->input->post('searchtext') ?? '');
+        $pending = (int) $this->input->post('pending') === 1;
+        $where = $this->userListFilter($scope, $pending, $chapter_id, $city_id, $searchtext);
+        $fields = array(
           'lm.first_name',
           'lm.last_name',
           'lm.email',
           'usr.name as role_type',
-          'cm.name as chapter_name',
-          'fm.name as circle_name',
+          'MAX(cm.name) as chapter_name',
+          'MAX(fm.name) as circle_name',
           'lm.mobile_primary',
           'lm.actual_password as password',
           'lm.address',
@@ -4216,7 +4043,6 @@ class User_management_control extends AdminBaseController {
             "chapter_management as cm" =>  "cm.id = ucft.chapter_id",
             "user_role as usr"  =>  "usr.id = lm.role_type",
             "user_type as ut"  =>  "ut.id = lm.type_of_user",
-            "user_income as ui"  =>  "lm.id = ui.user_id",
             "area_management as cmn"  =>  "lm.area_id = cmn.id",
             "city_management as c"  =>  "c.id = lm.city_id",
             "country_master as country" => "country.id = lm.country_id",
@@ -4224,48 +4050,11 @@ class User_management_control extends AdminBaseController {
             "login_master as lmp"  =>  "lm.parent_user = lmp.id"
         );
 
-        $where = 'lm.role_type != 8 and lm.is_deleted = 0';
-
-        if(!empty($user_chapter_forum)){
-          if($user_role[0]['role_type'] == 3 || $user_role[0]['role_type'] == 4){
-              $where .= " and ucft.chapter_id = ".$user_chapter_forum[0]['chapter_id'];
-          }
-          else if($user_role[0]['role_type'] == 5 || $user_role[0]['role_type'] == 6){
-              $where .= " and ucft.forum_id = ".$user_chapter_forum[0]['forum_id'];
-          }
-          else if($user_role[0]['role_type'] == 7){
-            $where .= " and lm.id = ".$this->admin_session['id'];
-          }
-        }
-         if (!empty($chapter_id)){
-            $where .= ' and ucft.chapter_id = '.$chapter_id; 
-        }
-        if (!empty($city_id)){
-            $where .= ' and lm.city_id = '.$city_id; 
-        }
-        if (!empty($searchtext)) {
-            $searchkeyword = mysqli_real_escape_string($this->db->conn_id, (trim(stripslashes($searchtext))));
-            $where .= ' and (concat_ws(" ",lm.first_name,lm.last_name) LIKE "%' . $searchkeyword . '%" OR
-
-               fm.name LIKE "%' . $searchkeyword . '%" OR
-                     cm.name LIKE "%' . $searchkeyword . '%" OR
-                     lm.role_type LIKE "%' . $searchkeyword . '%" OR
-               lm.email LIKE "%' . $searchkeyword . '%" OR
-               lm.mobile_primary LIKE "%' . $searchkeyword . '%" OR
-               usr.name LIKE "%' . $searchkeyword . '%" OR
-               cmn.area_name LIKE "%' . $searchkeyword . '%"
-            )';
-        }
-        //echo $where; exit;
         $q_data_all = array(
             "table" => 'login_master as lm',
             "fields" => $fields,
-            //"num" => $config['per_page'],
             "join_tables" =>  $join_tables,
             "join_type" =>  "left",
-            //"offset" => $uri_segment,
-            //"orderby" => $sortfield,
-            //"sort" => $sortby,
             "wherestring" => $where,
             "group_by"  =>  "lm.id"
         );
@@ -4297,4 +4086,3 @@ class User_management_control extends AdminBaseController {
 }
 
 ?>
-
