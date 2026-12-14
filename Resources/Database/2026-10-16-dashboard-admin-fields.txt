@@ -1,0 +1,17 @@
+Dashboard admin fields - 2026-10-16
+
+Database: business_management3 locally, and the database configured in the server .env.
+Run this ALTER TABLE once on each database before uploading the PHP changes.
+Existing members get targets of 0. Existing visitors are marked as not applied.
+
+ALTER TABLE login_master
+  ADD COLUMN monthly_business_given_target DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT 'Monthly dashboard goal for business given',
+  ADD COLUMN monthly_business_received_target DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT 'Monthly dashboard goal for business received',
+  ADD COLUMN has_seat_application TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Visitor applied for a seat';
+
+Monthly targets are set in Admin > User Management > Add/Edit User.
+The seat application flag is set in Admin > Visitors > Add/Edit Visitor.
+
+Applied on 2026-10-16 to local business_management3 and the production database.
+The API uses a monthly target for last_month, 7/30 of it for last_week,
+three times it for three_months, and the number of joined calendar months for lifetime.

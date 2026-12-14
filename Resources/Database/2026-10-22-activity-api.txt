@@ -1,0 +1,23 @@
+Activity API - 22 October 2026
+
+Database ALTER statements: NONE.
+Admin form changes: NONE.
+
+The API uses existing tables:
+- login_master.parent_user: signup referrer relationship.
+- login_master profile, member status and existing unique_code.
+- user_business_management: company-name fallback.
+- business_payment_transaction: sender/recipient, amounts, dates.
+- business_business_transaction: business details and approval status.
+- business_eyetoeye_transaction: meeting details and approval status.
+
+Signup now accepts optional referral_code or parent_user and writes the existing
+login_master.parent_user column. Historical signups without this relationship
+cannot be inferred; admins can set the existing Parent User field when known.
+
+POST user_api/activity creates pending Business or Eye-to-Eye records in these
+same tables. Existing admin approval workflows remain responsible for approval
+and any related points/commission processing.
+
+Request/response documentation:
+Resources/API/2026-10-22-activity-api.md

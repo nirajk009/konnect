@@ -1,0 +1,13 @@
+22 October 2026 - Team & Users database change
+
+Run 2026-10-22-team-users.sql on business_management3 and the server database.
+It creates company_team_members. No existing table is altered.
+
+owner_user_id is the company account that owns a directory. The owner is
+shown from login_master and is not stored again in this table. Pending rows
+hold a SHA-256 invitation-token hash. Acceptance links member_user_id to an
+existing login_master account with the same email address. Team roles and
+permission levels do not change login_master.role_type or chapter/forum roles.
+
+To roll back an empty installation: DROP TABLE company_team_members;
+Do not drop the table after real invitations or team memberships exist.

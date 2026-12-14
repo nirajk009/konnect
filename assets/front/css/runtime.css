@@ -1,0 +1,36 @@
+h2.h1.text-white {
+	color:#000!important;
+}
+
+.breadcrumb a.btn-link {
+    color: #000 !important;
+	font-weight:bold;
+}
+
+span.text-primary {
+    color: #000 !important;
+	font-weight:bold;
+}
+
+.breadcrumb a.btn-link {
+    color: #000 !important;
+	font-weight:bold;
+}
+
+.breadcrumb ::before {
+    color: #000 !important;
+	font-weight:bold;
+}
+.login_height{
+	height:285px;
+}
+
+.login-color
+{
+	color : #65069C;
+}
+.login-title{color : #fff;}
+.error{color : #ff0000}
+.login-button{background : #65069C !important; color: #fff;border: 1px solid #65069C;}
+.login-bg{background : #65069C !important; color: #fff;border: 1px solid #65069C;}
+.login-border{border: 1px solid #65069C;}

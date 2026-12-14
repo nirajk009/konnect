@@ -1,0 +1,969 @@
+<?php
+namespace App\Controllers\Admin\event_management;
+use App\Controllers\AdminBaseController;
+use App\Libraries\MemberNotification;
+use App\Libraries\ParticipationBookingSettings;
+
+/*
+  @Description: Event Management
+  @Author: Tushar Solanki
+  @Input:
+  @Output:
+  @Date: 14-05-2020
+ */
+
+class Event_management_control extends AdminBaseController {
+
+    function __construct() {
+        parent::__construct();
+        $this->admin_session = $this->session->userdata($this->lang->line('admin_session'));
+        $this->message_session = $this->session->flashdata('message_session');
+        check_admin_login();
+        $this->viewname   = $this->router->uri->segments[2];
+        $this->user_type  = 'admin';
+        $this->table_name = 'event_management';
+        $this->page_title = $this->lang->line('event_long');
+    }
+
+    /*
+      @Description: Function for Get All Event List
+      @Author: Tushar Solanki
+      @Input: - Search value or null
+      @Output: - all Event list
+      @Date: 14-05-2020
+     */
+
+   public function index_get(){
+      $this->common_index();
+    }
+
+    public function index_post(){
+      $this->common_index();
+    }
+
+    public function common_index() {
+
+        $searchtext = '';
+        $perpage = '';
+        $searchtext = $this->input->post('searchtext');
+        $sortfield = $this->input->post('sortfield');
+        $sortby = $this->input->post('sortby');
+        $perpage = $this->input->post('perpage');
+        $allflag = $this->input->post('allflag');
+
+        if (!empty($allflag) && ($allflag == 'all' || $allflag == 'changesorting' || $allflag == 'changesearch')) {
+            $this->session->unset_userdata('event_sortsearchpage_data');
+        }
+        $data['sortfield'] = 'id';
+        $data['sortby'] = 'desc';
+        $config = config_pagination();
+        $searchsort_session = $this->session->userdata('event_sortsearchpage_data');
+
+		    // Sorting
+        if (!empty($sortfield) && !empty($sortby)) {
+            $data['sortfield'] = $sortfield;
+            $data['sortby'] = $sortby;
+        } else {
+            if (!empty($searchsort_session['sortfield'])) {
+                if (!empty($searchsort_session['sortby'])) {
+                    $data['sortfield'] = $searchsort_session['sortfield'];
+                    $data['sortby'] = $searchsort_session['sortby'];
+                    $sortfield = $searchsort_session['sortfield'];
+                    $sortby = $searchsort_session['sortby'];
+                }
+            } else {
+                $sortfield = 'id';
+                $sortby = 'desc';
+            }
+        }
+
+		     // Searching
+        if (!empty($searchtext)) {
+            $data['searchtext'] = $searchtext;
+        } else {
+            if (empty($allflag)) {
+                if (!empty($searchsort_session['searchtext'])) {
+                    $data['searchtext'] = $searchsort_session['searchtext'];
+                    $searchtext = $data['searchtext'];
+                } else {
+                    $data['searchtext'] = '';
+                }
+            } else {
+                $data['searchtext'] = '';
+            }
+        }
+
+		    // Pagination settings
+        if (!empty($perpage) && $perpage != 'null') {
+            $data['perpage'] = $perpage;
+            $config['per_page'] = $perpage;
+        } else {
+            if (!empty($searchsort_session['perpage'])) {
+                $data['perpage'] = trim($searchsort_session['perpage']);
+                $config['per_page'] = trim($searchsort_session['perpage']);
+            } else {
+                $config['per_page'] = PAGINATION_SIZE;
+                $data['perpage'] = PAGINATION_SIZE;
+            }
+        }
+        $config['base_url'] = site_url($this->user_type . '/' . $this->viewname);
+        $config['is_ajax_paging'] = TRUE; // default FALSE
+        $config['paging_function'] = 'ajax_paging'; // Your jQuery paging
+        if (!empty($allflag) && ($allflag == 'all' || $allflag == 'changesorting' || $allflag == 'changesearch')) {
+            $config['uri_segment'] = 0;
+            $uri_segment = 0;
+        } else {
+            $config['uri_segment'] = 3;
+            $uri_segment = $this->uri->segment(3);
+        }    
+
+		    // Get fields from tables
+        $fields = array(
+          'wm.id',
+          'concat_ws(" ",lm.first_name,lm.last_name) as username',
+          'wm.user_id',
+          'wm.name',
+          'wm.description',
+		  'wm.start_date',
+		  'wm.end_date',
+          'wm.image',
+		  'wm.address',
+		  'wm.zipcode',         
+		  'wm.status',
+          'wm.is_approve',
+          'lm.mobile_primary as from_user_number'		  
+        );
+
+		    // Join table 
+        $join_tables = array(
+			"login_master as lm"  =>  "lm.id = wm.user_id",
+        );
+
+        $where = 'wm.is_deleted = 0';
+        if (!empty($searchtext)) {
+            $searchkeyword = mysqli_real_escape_string($this->db->conn_id, (trim(stripslashes($searchtext))));
+            $where .= ' AND ((concat_ws(" ",lm.first_name,lm.last_name) LIKE "%' . $searchkeyword . '%") OR
+			(wm.name LIKE "%' . $searchkeyword . '%") OR
+            (wm.description LIKE "%' . $searchkeyword . '%") OR			
+			(wm.start_date LIKE "%' . $searchkeyword . '%") OR
+			(wm.end_date LIKE "%' . $searchkeyword . '%"))' ;
+
+        }
+
+        $q_data_all = array(
+            "table" => $this->table_name.' as wm',
+            "fields" => $fields,
+            "join_tables" =>  $join_tables,
+            "join_type" =>  "left",
+            "num" => $config['per_page'],
+            "offset" => $uri_segment,
+            "orderby" => $sortfield,
+            "sort" => $sortby,
+            "wherestring" => $where,
+			"group_by"  =>  "wm.id"
+        );
+
+        $data['datalist'] = $this->Common_function_model->getmultiple_tables($q_data_all);
+
+        $condition = "lm.id = ".$this->admin_session['id'];
+
+        $data['user_role'] = $this->Common_function_model->getmultiple_tables_records("login_master as lm",array("lm.id","lm.role_type"),"","","",$condition);
+		    
+        $q_data_all['offset'] = '';
+        $q_data_all['num'] = '';
+        $q_data_all['totalrow'] = '1';
+        $config['total_rows'] = $this->Common_function_model->getmultiple_tables($q_data_all);
+
+        // ******************************
+        $start_no = (!empty($uri_segment) ? $uri_segment  : 0);
+        $end_no = (($start_no) + $data['perpage']);
+
+        if(!empty($config['total_rows']))
+        {
+            if($config['total_rows'] <= $end_no)
+            {
+                $data['available_record'] = "Showing ".(($start_no) + 1)." to ".$config['total_rows']." of ".$config['total_rows'];
+            }
+            else
+            {
+                $data['available_record'] = "Showing ".(($start_no) + 1)." to ".$end_no." of ".$config['total_rows'];
+            }
+        }
+        //        echo $data['available_record'];
+        // *******************************
+        $data["title"] = "Event Management";
+        $data["add_link"] = $this->config->item("admin_base_url")."event_management/add_record";
+        $this->pagination->initialize($config);
+        $data['pagination'] = $this->pagination->create_links();
+        $event_sortsearchpage_data = array(
+            'sortfield' => $data['sortfield'],
+            'sortby' => $data['sortby'],
+            'searchtext' => $data['searchtext'],
+            'perpage' => trim($data['perpage']),
+            'uri_segment' => $uri_segment,
+            'total_rows' => $config['total_rows']);
+        $this->session->set_userdata('event_sortsearchpage_data', $event_sortsearchpage_data);        
+        $data['uri_segment'] = $uri_segment;
+        
+        if ($this->input->post('result_type') == 'ajax') {
+            $this->load->view($this->user_type . '/' . $this->viewname . '/ajax_list', $data);
+        } else {
+            $data['main_content'] = $this->user_type . '/' . $this->viewname . "/list";
+            $data['footer_content'] = $this->user_type . '/' . $this->viewname . "/list_js";
+            $this->load->view('admin/include/template', $data);
+        }
+    }
+
+    /*
+      @Description: Function Add New Event details
+      @Author: Tushar Solanki
+      @Input: -
+      @Output: - Load Form for add Event details
+      @Date: 14-05-2020
+     */
+
+    public function add_record_get() {
+        if($this->event['add_module'] == 1){
+            $data["title"] = "Add Event";
+    	    $data["viewname"] = $this->viewname;
+
+    	    $fields = array("id", "concat_ws(' ',first_name,last_name,'(',mobile_primary,')') as name");
+            $condition = "status = 1 and role_type != 8 and is_deleted = 0";
+            $data['to_user'] = $this->Common_function_model->getmultiple_tables_records("login_master", $fields, "", "", "", $condition, "", "", "", "id", "desc");
+            $data['userlist'] = $data['to_user'];
+
+    		$q_data_all = array(
+             "table" => "state_master",
+            );
+            $data['state_list'] = $this->Common_function_model->getmultiple_tables($q_data_all);
+
+           $data['main_content'] = "admin/" . $this->viewname . "/add";
+           $data['footer_content'] = "admin/" . $this->viewname . "/add_js";
+
+           $this->load->view('admin/include/template', $data);
+        }
+    }
+
+    /*
+      @Description: Function for Insert Event detail
+      @Author: Tushar Solanki
+      @Input: - Details of new Event which is inserted into DB
+      @Output: - List of Event with new inserted records
+      @Date: 14-05-2020
+     */
+
+    public function insert_data_post() {
+        if($this->event['add_module'] == 1){
+    		$this->load->helper(array('form', 'url'));
+
+                    $this->load->library('form_validation');
+
+            if ($this->input->server('REQUEST_METHOD') == 'POST' && $this->input->post('save') == 'submitForm')
+    		{
+                $this->form_validation->set_rules('name', 'Name', 'trim|required');
+                $this->form_validation->set_rules('description', 'Description', 'trim');
+    			$this->form_validation->set_rules('address', 'address', 'trim|required');
+				$this->form_validation->set_rules('zipcode', 'Zip code', 'trim|numeric|exact_length[6]');
+				$this->form_validation->set_rules('start_date', 'Start Date', 'trim|required|callback_valid_upcoming_start_date');
+				$this->form_validation->set_rules('end_date', 'End Date', 'trim|required|callback_valid_event_end_date');
+                $this->form_validation->set_message('check_title', 'Name already exists');
+				$this->form_validation->set_message('numeric', 'Zip code must contain only numbers.');
+				$this->form_validation->set_message('exact_length', 'Zip code must be exactly 6 digits.');
+				$this->form_validation->set_message('valid_upcoming_start_date', 'Start date must be today or a future date.');
+				$this->form_validation->set_message('valid_event_end_date', 'End date must be the same as or after the start date.');
+
+                $bookingSettings = array();
+                $bookingError = null;
+                try {
+                    $bookingSettings = ParticipationBookingSettings::fromForm($this->request->getPost(), 'event');
+                } catch (\InvalidArgumentException $error) {
+                    $bookingError = $error->getMessage();
+                }
+                if (!$this->form_validation->run() || $bookingError)
+    			{			 
+
+                    $data['booking_error'] = $bookingError;
+                    $data['main_content'] = $this->user_type . '/' . $this->viewname . "/add";
+    				$data['footer_content'] = $this->user_type . '/' . $this->viewname . "/add_js";
+
+                    $this->load->view($this->user_type.'/include/template', $data);
+                }
+    			else
+    			{
+    				// Insert value in event_management table
+    				$start_date = $this->input->post('start_date');
+    				$end_date = $this->input->post('end_date');
+                    $start_time = $this->input->post('start_time');
+                    $end_time = $this->input->post('end_time');
+
+                    $thumb_dir = $this->config->item('event_pic_thumb_path');
+                    $bgImgPath = $this->config->item('event_pic_big_path');
+                    $profile_pic = '';
+                    $this->load->model('Imageupload_model');
+                    if (!empty($_FILES['image']['name'])) {
+                        $uploadFile = 'image';
+                        $thumb = "thumb";
+                        $hiddenImage = '';
+                        $small_image_size = array(
+                        array(
+                            'imagepath' => $thumb_dir,
+                            'width' => 100,
+                            'Height' => 100
+                            ));
+                        $image_name = $this->Imageupload_model->uploadBigImage($uploadFile, $bgImgPath, $thumb, $hiddenImage, $small_image_size, TRUE);
+                        if (!empty($image_name)) {
+                            $profile_pic = $image_name;
+                        }
+                    }
+
+                    $user_id = $this->input->post('user_id');
+                    $get_user_role = array();
+                    if(!empty($user_id)){
+                        $condition = "lm.id = ".$user_id;
+                        $get_user_role = $this->Common_function_model->getmultiple_tables_records("login_master as lm",array("lm.id","lm.role_type"),"","","",$condition);
+                    }
+
+                    $is_approve = 0;
+                    if (in_array((int) ($this->admin_session['role_type'] ?? 0), array(1, 2), true)
+                        || (!empty($get_user_role) && $get_user_role[0]['role_type'] == 2)) {
+                        $is_approve = 1;
+                    }
+
+                    $data = array
+                        (
+    						"name" => $this->input->post('name'),
+                            "user_id" =>  $this->input->post('user_id'),
+                            "description" => $this->input->post('description'),						
+    						"start_date" => (!empty($start_date)?date('Y-m-d',strtotime($start_date)):NULL),
+    						"end_date" => (!empty($end_date)?date('Y-m-d',strtotime($end_date)):NULL),
+                            "start_time" => (!empty($start_time)?date('H:i:s',strtotime($start_time)):NULL),
+                            "end_time" => (!empty($end_time)?date('H:i:s',strtotime($end_time)):NULL),
+                            "address" => $this->input->post('address'),
+    						"state_id" => $this->input->post('state_id'),
+                            "city_id" => $this->input->post('city_id'),
+                            "area_id" => $this->input->post('area_id'),
+                		    "zipcode" => $this->input->post('zipcode'),  
+                            "registration_fees" => $this->input->post('registration_fees'),
+                            "payment_url" => $this->safePaymentUrl($this->input->post('payment_url')),
+                            "is_approve" => $is_approve,
+                            "created_date" => date('Y-m-d H:i:s'),
+                            "created_by" => $this->admin_session['id'],
+                            "status" => 1,
+                        );
+
+                    if(!empty($profile_pic)){
+                        $data["image"] = $profile_pic;
+                    }
+
+                    $data = array_merge($data, $bookingSettings);
+                   $event_id = $this->Common_function_model->insert($this->table_name, $data);
+
+                   if ($event_id && $is_approve == 1) {
+                       $this->notifyPublishedEvent((int) $event_id);
+                   }
+
+                    if (!empty($event_id)) {
+
+                        $response = array(
+                            "status" => $this->lang->line('message_type_success'),
+                            "message" => $this->lang->line('common_add_success_msg')
+                        );
+                        $this->session->set_flashdata('response', $response);
+                        redirect($this->user_type.'/'.$this->viewname);
+                    } else {
+                        $response = array(
+                            "status" => $this->lang->line('message_type_failed'),
+                            "message" => $this->lang->line('common_error_msg')
+                        );
+                        $this->session->set_flashdata('response', $response);
+                        redirect($this->user_type.'/'.$this->viewname);
+                    }
+                }
+            }
+    		else
+    		{
+
+                $response = array(
+                    "status" => $this->lang->line('message_type_failed'),
+                    "message" => $this->lang->line('common_error_msg')
+                );
+                $this->session->set_flashdata('response', $response);
+                redirect($this->user_type.'/'.$this->viewname);
+            }
+        }
+    }
+
+	/*
+      @Description: Function for checking title already exist or not
+      @Author: Tushar Solanki
+      @Input: - Email and id
+      @Date: 14-05-2020
+     */
+
+	public function valid_date_format($date = '') {
+		$d = \DateTime::createFromFormat('d-m-Y', $date);
+		return ($d && $d->format('d-m-Y') === $date);
+	}
+
+	public function valid_upcoming_start_date($start_date = '') {
+        $start = \DateTime::createFromFormat('d-m-Y', $start_date);
+        if (!$start || $start->format('d-m-Y') !== $start_date) {
+            return FALSE;
+        }
+
+        $today = new \DateTime('today');
+        return $start >= $today;
+    }
+
+    public function valid_event_end_date($end_date = '') {
+        $start_date = $this->input->post('start_date');
+        $start = \DateTime::createFromFormat('d-m-Y', $start_date);
+        $end = \DateTime::createFromFormat('d-m-Y', $end_date);
+
+        if (!$start || $start->format('d-m-Y') !== $start_date) {
+            return FALSE;
+        }
+
+        if (!$end || $end->format('d-m-Y') !== $end_date) {
+            return FALSE;
+        }
+
+        return $end >= $start;
+    }
+
+	public function check_title($title = '', $user_id = '') {
+        if (!empty($title) && $title != '' && !empty($user_id) && $user_id != '') {
+            echo $title = $title;
+            echo $user_id = $user_id;
+            $boolean = 'yes';
+        } else {
+            $title = $this->input->get('name');
+            $user_id = $this->input->get('id');
+            $boolean = 'no';
+        }
+        $where_str = '';
+        $message = '';
+
+        if (!empty($title)) {
+            if (!empty($user_id) && !empty($title)) {
+                $where_str = ' is_deleted = 0 AND id != ' . $user_id . ' AND name = "' . $title . '"';
+            } else if (!empty($title)) {
+                $where_str = ' is_deleted = 0 AND name = "' . $title . '"';
+            }
+           $field = array('id', 'name', 'status');
+           $sq_data_all = array
+            (
+            "table" => 'event_management',
+            "fields" => $field,
+            "wherestring" =>$where_str
+           );
+            $check_title = $this->Common_function_model->getmultiple_tables($sq_data_all);
+            if (!empty($check_title)) {
+                $message = "false";
+            } else {
+                $message = "true";
+            }
+        }
+
+        if ($boolean == 'yes') {
+            if ($message == 'true') {
+                return TRUE;
+            } else if ($message == 'false') {
+                return FALSE;
+            }
+        } else {
+            echo $message;
+            exit;
+        }
+    }
+
+    /*
+      @Description: Get Details of Edit Event
+      @Author: Tushar Solanki
+      @Input: - Id of Event whose details want to change
+      @Output: - Details of Event which id is selected for update
+      @Date: 25-11-2016
+     */
+
+    public function edit_record_get() {
+
+        if($this->event['edit_module'] == 1){
+            $id = $this->uri->segment(4);
+
+            $match = array(
+                'wm.id' => $id,
+                'wm.is_deleted' => 0,
+            );
+
+            $fields = array(
+                'wm.id',
+                'user_id',
+                'wm.name',
+                'wm.description',
+        	    'wm.start_date',
+        	    'wm.end_date',
+                'wm.start_time',
+                'wm.end_time',
+        		'wm.address',
+        		'wm.state_id',
+                'wm.city_id',
+                'wm.area_id',
+    		    'wm.zipcode',
+                'wm.image',
+                'wm.registration_fees',
+                'wm.payment_url',
+                'wm.seats_total',
+                'wm.rsvp_deadline',
+                'wm.category',
+                'wm.chapter_id',
+                'wm.circle_id',
+                'wm.latitude',
+                'wm.longitude',
+                'wm.organizer_email',
+                'wm.organizer_phone',
+                'wm.highlights',
+                'wm.agenda'
+                	  
+            );
+
+    		$sq_data_all = array(
+                "table" => $this->table_name.' as wm',
+                "fields"  =>  $fields,           
+                "condition" => $match,
+                "group_by"  =>  "wm.id"
+            );
+
+            $result = $this->Common_function_model->getmultiple_tables($sq_data_all);
+           
+    		if(empty($result))
+            {
+                redirect($this->user_type.'/' . $this->viewname);
+            }
+
+    		$q_data_all1 = array
+            (
+                "table" => "login_master",
+            );
+            $this->db->order_by("id", "desc");
+            $data['userlist'] = $this->Common_function_model->getmultiple_tables($q_data_all1);
+
+    		$q_data_all = array(
+                "table" => "state_master",
+            );
+            $data['state_list'] = $this->Common_function_model->getmultiple_tables($q_data_all);
+
+    	    $q_data_all1 = array(
+    			"table" => "city_management",
+    		);
+    		$data['citylist'] = $this->Common_function_model->getmultiple_tables($q_data_all1);
+
+            $q_data_all = array(
+               "table" => "area_management",
+            );
+            $data['arealist'] = $this->Common_function_model->getmultiple_tables($q_data_all);
+
+            $data["to_user"] = array();
+            if(!empty($result[0]['user_id'])){
+
+                $fields = array("id","concat_ws(' ',first_name,last_name,'(',mobile_primary,')') as name");
+                $condition = "status = 1 and role_type != 8 and id = ".$result[0]['user_id'];
+                
+                $data["to_user"] = $this->common_function_model->getmultiple_tables_records("login_master",$fields,"","","",$condition,"","","","id","desc");
+            }
+            
+            $data['editRecord'] = $result; 
+            $data['title'] = "Edit Event";
+            $data['main_content'] = $this->user_type .'/'. $this->viewname . "/add";
+            $data['footer_content'] = $this->user_type .'/'. $this->viewname . "/add_js";
+            $this->load->view($this->user_type.'/include/template', $data);
+        }
+	}
+
+    /*
+      @Description: Function for Update Event
+      @Author: Tushar Solanki
+      @Input: - Update details of Event
+      @Output: - List with updated Event details
+      @Date: 14-05-2020
+     */
+
+	public function update_data_post() {
+
+        if($this->event['edit_module'] == 1){
+            $this->load->library('form_validation');
+
+            $cdata['id'] = $this->input->post('id');
+            $match = array(
+                'id' => $cdata['id'],
+                'is_deleted' => 0,
+            );
+            $sq_data_all = array
+            (
+                "table" => $this->table_name,
+                "condition" => $match
+            );
+            $result = $this->Common_function_model->getmultiple_tables($sq_data_all);
+            if (empty($result)) {
+                $response = array(
+                    "status" => $this->lang->line('message_type_failed'),
+                    "message" => $this->lang->line('common_error_msg')
+                );
+                $this->session->set_flashdata('response', $response);
+                redirect($this->user_type.'/' . $this->viewname);
+            }
+
+            if ($this->input->server('REQUEST_METHOD') == 'POST' && $this->input->post('save') === 'submitForm') {
+
+                $this->form_validation->set_rules('name', 'Name', 'trim|required');
+                $this->form_validation->set_rules('description', 'Description', 'trim');
+                $this->form_validation->set_rules('address', 'Address', 'trim|required');
+				$this->form_validation->set_rules('zipcode', 'Zip code', 'trim|numeric|exact_length[6]');
+				$this->form_validation->set_rules('start_date', 'Start Date', 'trim|required|callback_valid_date_format');
+				$this->form_validation->set_rules('end_date', 'End Date', 'trim|required|callback_valid_event_end_date');
+    			$this->form_validation->set_message('check_title', 'Name already exists');
+				$this->form_validation->set_message('numeric', 'Zip code must contain only numbers.');
+				$this->form_validation->set_message('exact_length', 'Zip code must be exactly 6 digits.');
+				$this->form_validation->set_message('valid_date_format', 'Please enter a valid start date.');
+				$this->form_validation->set_message('valid_event_end_date', 'End date must be the same as or after the start date.');
+
+                $bookingSettings = array();
+                $bookingError = null;
+                try {
+                    $bookingSettings = ParticipationBookingSettings::fromForm($this->request->getPost(), 'event');
+                    $updatedAudience = array_replace($result[0], $bookingSettings);
+                    $audienceChanged = (int) $updatedAudience['chapter_id'] !== (int) $result[0]['chapter_id']
+                        || (int) $updatedAudience['circle_id'] !== (int) $result[0]['circle_id'];
+                    if ($audienceChanged && $this->audienceInUse((int) $cdata['id'])) {
+                        throw new \InvalidArgumentException('The audience cannot change after members are notified or registered.');
+                    }
+                } catch (\InvalidArgumentException $error) {
+                    $bookingError = $error->getMessage();
+                }
+                if (!$this->form_validation->run() || $bookingError)
+    			{
+    				$data['editRecord'] = $result;
+                    $data['booking_error'] = $bookingError;
+                    $data['main_content'] = $this->user_type . '/' . $this->viewname . "/add";
+    				$data['footer_content'] = $this->user_type . '/' . $this->viewname . "/add_js";
+    				$this->load->view($this->user_type . '/include/template', $data);
+    			}
+    			else
+    			{
+                    if(!empty($_FILES['image']['name']))
+                    {
+                        $thumb_dir = $this->config->item('event_pic_thumb_path');
+                        $bgImgPath = $this->config->item('event_pic_big_path');
+                        $profile_pic = '';
+                        $this->load->model('Imageupload_model');
+                        if (!empty($_FILES['image']['name'])) 
+                        {
+                            $uploadFile = 'image';
+                            $thumb = "thumb";
+                            $hiddenImage = '';
+                            $small_image_size = array(
+                            array(
+                            'imagepath' => $thumb_dir,
+                            'width' => 100,
+                            'Height' => 100
+                            ));
+                            $image_name = $this->Imageupload_model->uploadBigImage($uploadFile, $bgImgPath, $thumb, $hiddenImage, $small_image_size, TRUE);
+                            if (!empty($image_name)) 
+                            {
+                                $profile_pic = $image_name;
+                            }
+                        }
+                        $cdata["image"] = $profile_pic;
+                    }
+
+    				$cdata['user_id'] = $this->input->post('user_id');
+    				$cdata['name'] = $this->input->post('name');
+                    $cdata['description'] = $this->input->post('description');                    
+    				$cdata['start_date'] = date('Y-m-d',strtotime($this->input->post('start_date')));
+    				$cdata['end_date'] = date('Y-m-d',strtotime($this->input->post('end_date')));
+                    $cdata['start_time'] = date('H:i:s',strtotime($this->input->post('start_time')));
+                    $cdata['end_time'] = date('H:i:s',strtotime($this->input->post('end_time')));
+    				$cdata['address'] = $this->input->post('address');
+    				$cdata['state_id'] = $this->input->post('state_id');
+    				$cdata['city_id'] = $this->input->post('city_id');
+    				$cdata['area_id'] = $this->input->post('area_id');
+    				$cdata['zipcode'] = $this->input->post('zipcode');	
+                    $cdata['registration_fees'] = $this->input->post('registration_fees');			
+                    $cdata['payment_url'] = $this->safePaymentUrl($this->input->post('payment_url'));
+                    $cdata = array_merge($cdata, $bookingSettings);
+    				$cdata['modified_date'] = date('Y-m-d H:i:s');
+    				$cdata['modified_by'] = $this->admin_session['id'];
+
+				$this->Common_function_model->update(
+                        $this->table_name,
+                        $cdata,
+                        array('id' => $cdata['id'], 'is_deleted' => 0)
+                    );
+    			
+    				$response = array(
+    					"status" => $this->lang->line('message_type_success'),
+    					"message" => $this->lang->line('common_edit_success_msg')
+    				);
+    				$searchsort_session = $this->session->userdata('event_sortsearchpage_data');
+    			
+    				$response = array(
+    					"status" => $this->lang->line('message_type_success'),
+    					"message" => $this->lang->line('common_edit_success_msg')
+    				);
+    				$searchsort_session = $this->session->userdata('event_sortsearchpage_data');
+    				$pagingid = $searchsort_session['uri_segment'];
+    				$this->session->set_flashdata('response', $response);
+    				redirect($this->user_type .'/'. $this->viewname . '/' . $pagingid);
+
+    			}
+
+             } else {
+                $response = array(
+                    "status" => $this->lang->line('message_type_failed'),
+                    "message" => $this->lang->line('common_error_msg')
+                );
+
+                $this->session->set_flashdata('response', $response);
+                $data['editRecord'] = $result;
+                $data['main_content'] = $this->user_type."/" . $this->viewname . "/add";
+                $this->load->view($this->user_type."/include/template", $data);
+            }
+        }
+    }
+
+    /*
+      @Description: Function for Active and Inactive By Admin
+      @Author: Tushar Solanki
+      @Date: 14-05-2020
+     */
+
+    public function remove_image_post() {
+        if($this->event['edit_module'] != 1) {
+            return $this->response->setStatusCode(403)->setJSON(array('success' => false));
+        }
+
+        $id = $this->input->post('id');
+        $updated = $this->Common_function_model->update(
+            $this->table_name,
+            array(
+                'image' => NULL,
+                'modified_by' => $this->admin_session['id'],
+                'modified_date' => date('Y-m-d H:i:s'),
+            ),
+            array('id' => $id, 'is_deleted' => 0)
+        );
+
+        return $this->response->setJSON(array('success' => (bool) $updated));
+    }
+
+    public function remove_image_get() {
+        return $this->remove_image_post();
+    }
+
+    public function status_update_post() {
+        if (!empty($this->event['change_status']) && $this->event['change_status'] == 1) {
+            $id = $this->uri->segment(4);
+
+            $status = (int) $this->input->post('status');
+            if (!in_array($status, array(0, 1), true)) {
+                return $this->response->setStatusCode(400)->setJSON(array('success' => false));
+            }
+
+            $cdata['status'] = $status;
+            $updated = $this->Common_function_model->update(
+                $this->table_name,
+                $cdata,
+                array('id' => $id, 'is_deleted' => 0)
+            );
+
+            if (!$updated) {
+                return $this->response->setStatusCode(500)->setJSON(array('success' => false));
+            }
+            if ($status === 1) $this->notifyPublishedEvent((int) $id);
+
+            return $this->response->setJSON(array(
+                'success' => true,
+                'status' => $status,
+            ));
+        }
+
+        return $this->response->setStatusCode(403)->setJSON(array(
+            'success' => false,
+            'message' => 'Permission denied.'
+        ));
+    }
+
+    public function status_update_get() {
+        return $this->status_update_post();
+    }
+
+    /*
+      @Description: Function for Bulk action to delete Event
+      @Author: Tushar Solanki
+      @Date: 14-05-2020
+     */
+    public function ajax_delete_all_post() {
+        if (empty($this->event['delete_module']) || $this->event['delete_module'] != 1) {
+            return $this->response
+                ->setStatusCode(403)
+                ->setJSON(array('success' => false, 'message' => 'Permission denied.'));
+        }
+
+        $delete_data = array(
+            'is_deleted' => 1,
+            'status' => 0,
+            'deleted_by' => $this->admin_session['id'],
+            'deleted_at' => date('Y-m-d H:i:s'),
+            'modified_by' => $this->admin_session['id'],
+            'modified_date' => date('Y-m-d H:i:s'),
+        );
+
+        $id = $this->input->post('single_remove_id');
+        if (!empty($id)) {
+            $this->Common_function_model->update(
+                $this->table_name,
+                $delete_data,
+                array('id' => $id, 'is_deleted' => 0)
+            );
+            return $this->response->setJSON(array('success' => true, 'deleted_id' => (int) $id));
+        }
+
+        $array_data = $this->input->post('myarray');
+        if (!empty($array_data)) {
+            for ($i = 0; $i < count($array_data); $i++) {
+                if (!empty($array_data[$i])) {
+                    $this->Common_function_model->update(
+                        $this->table_name,
+                        $delete_data,
+                        array('id' => $array_data[$i], 'is_deleted' => 0)
+                    );
+                }
+            }
+            return $this->response->setJSON(array('success' => true));
+        }
+
+        return $this->response->setJSON(array('success' => false, 'message' => 'No record specified.'));
+    }
+
+    public function delete_record_get() {
+        $id = $this->uri->segment(4);
+        if (!empty($id) && !empty($this->event['delete_module']) && $this->event['delete_module'] == 1) {
+            $delete_data = array(
+                'is_deleted' => 1,
+                'status' => 0,
+                'deleted_by' => $this->admin_session['id'],
+                'deleted_at' => date('Y-m-d H:i:s'),
+                'modified_by' => $this->admin_session['id'],
+                'modified_date' => date('Y-m-d H:i:s'),
+            );
+            $this->Common_function_model->update(
+                $this->table_name,
+                $delete_data,
+                array('id' => $id, 'is_deleted' => 0)
+            );
+            $this->session->set_flashdata('response', array(
+                'status' => $this->lang->line('message_type_success'),
+                'message' => 'Event deleted successfully.'
+            ));
+        }
+        redirect($this->user_type . '/' . $this->viewname);
+    }
+
+    public function delete_record_post() {
+        return $this->delete_record_get();
+    }
+
+    public function get_cities_post(){
+      $state_id = $this->input->post("state_id");
+      $field = array("id","city_name");
+      $where_str = "state_id = ".$state_id;
+      $sq_data_all = array(
+       "table" => 'city_management',
+       "fields" => $field,
+       "wherestring" =>$where_str
+      );
+      $cities = $this->common_function_model->getmultiple_tables($sq_data_all);
+
+      $html = '<option>Select City</option>';
+      if(!empty($cities)){
+        foreach($cities as $val){
+            $html .= "<option value='".$val['id']."'>".ucwords($val['city_name'])."</option>";
+        }
+      }
+      echo $html;
+    }
+
+    public function get_area_post(){
+      $city_id = $this->input->post("city_id");
+      $field = array("id","area_name");
+      $where_str = "city_id = ".$city_id;
+      $sq_data_all = array(
+       "table" => 'area_management',
+       "fields" => $field,
+       "wherestring" =>$where_str,
+       "group_by"=>'id'
+      );
+      $cities = $this->common_function_model->getmultiple_tables($sq_data_all);
+
+      $html = '<option value="">Select Area</option>';
+      if(!empty($cities)){
+        foreach($cities as $val){
+            $html .= "<option value='".$val['id']."'>".ucwords($val['area_name'])."</option>";
+        }
+      }
+      echo $html;
+    }
+
+    public function get_user_get(){
+      $term = $this->input->get("data");
+      $term = $term["q"];
+      $condition = "(first_name like '%".$term."%' OR last_name like '%".$term."%' OR mobile_primary like '%".$term."%' OR concat_ws(' ',first_name,last_name,'(',mobile_primary,')') like '%".$term."%') and role_type != 8 and role_type != 1 and status = 1 and is_deleted = 0";
+      $user_list = $this->Common_function_model->getmultiple_tables_records("login_master",array("id","concat_ws(' ',first_name,last_name,'(',mobile_primary,')') as text"),"","","",$condition);
+
+      echo json_encode(array('q' => $term, 'results' => $user_list));
+    }
+
+    public function approve_event_post(){
+        $id = (int) $this->input->post('id');
+        $db = \Config\Database::connect();
+        if (!in_array(\App\Libraries\ParticipationBooking::staffRole($db, (int) ($this->admin_session['id'] ?? 0)), array(1, 2), true)) {
+            return $this->response->setStatusCode(403);
+        }
+        $db->table('event_management')->where('id', $id)->where('is_deleted', 0)->update(array('is_approve' => 1));
+        $this->notifyPublishedEvent($id);
+    }
+
+    private function notifyPublishedEvent($id)
+    {
+        $event = \Config\Database::connect()->table('event_management')->select('id, name, chapter_id, circle_id')
+            ->where('id', $id)->where('status', 1)->where('is_approve', 1)->where('is_deleted', 0)->get()->getRowArray();
+        if ($event) (new MemberNotification())->broadcast('event_published', 'New event',
+            'New event: '.$event['name'], $id, $event['chapter_id'], $event['circle_id']);
+    }
+
+    private function audienceInUse($id)
+    {
+        $db = \Config\Database::connect();
+        return $db->table('member_notifications')->where('type', 'event_published')->where('related_id', $id)->countAllResults() > 0
+            || $db->table('member_activity_registrations')->where('activity_type', 'event')->where('activity_id', $id)->countAllResults() > 0;
+    }
+
+    public function reject_event_post(){
+
+        $id = $this->input->post('id'); //exit;
+        $wdata['is_approve'] = 2;
+        $this->Common_function_model->update($this->table_name,$wdata, array('id' => $id));
+        
+        //redirect($this->user_type.'/'.$this->viewname);
+    }
+
+    private function safePaymentUrl($value)
+    {
+        $url = trim((string) $value);
+        if ($url === '') return null;
+        return strlen($url) <= 500 && filter_var($url, FILTER_VALIDATE_URL)
+            && parse_url($url, PHP_URL_SCHEME) === 'https' ? $url : null;
+    }
+}
+
+?>
+

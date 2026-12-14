@@ -1,0 +1,332 @@
+input,textarea,select{
+	border: 0 !important;
+	border-bottom: 1px solid !important;
+	border-radius: 0px !important;
+	padding-left: 0px !important;
+}
+
+.hidden{
+	display:none;
+}
+.error{
+	color:#d01313;
+}
+/*
+.page-title{
+	padding:10px 0px 0px 15px;
+	font-size:28px;
+}
+*/
+.section-body:first-child {
+    margin-top: 15px;
+}
+.page-heading-box .breadcrumbs li {
+    display: inline-block;
+    padding-right: 12px;
+    position: relative;
+    font-size: 14px;
+}
+
+.page-heading-box .breadcrumbs{
+	margin-left: 0px;
+	padding-left: 15px;
+}
+
+.page-heading-box .breadcrumbs li{
+	border-right: 1px sold #776666 !important;
+}
+#content .page-heading-box h1 {
+    text-transform: uppercase;
+    font-weight: bold;
+    margin-bottom: 8px;
+    font-size: 24px;
+	margin-top: 23px !important;
+    margin-left: 14px;
+	line-height: 1;
+	font-family: 'Roboto', sans-serif;
+    color: #333;
+}
+
+.page-heading-box .breadcrumbs li a {
+    color: #a1a1a1;
+    font-size: 14px;
+    text-transform: capitalize;
+}
+.search-box-block {
+    margin-bottom: 16px;
+    margin-top: 0px;
+    position: relative;
+    float: left;
+		margin-top: 15px;
+}
+.searchicn {
+    position: absolute;
+    left: 13px;
+    top: 2px;
+}
+.closed {
+    position: absolute;
+    right: 13px;
+    top: 1px;
+    padding: 10px 13px;
+}
+.searchicn i {
+    font-size: 21px;
+    padding: 10px 13px;
+    cursor: pointer;
+    color: #D5D5D5;
+}
+.search-box-block input.search-box {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    -ms-appearance: none;
+    appearance: none;
+    border-radius: 4px !important;
+    color: rgba(0, 0, 0, 0.9) !important;
+    float: left;
+    font-size: 14px;
+    padding: 12px 50px !important;
+    width: 100%;
+		border: 1px solid #776666 !important;
+}
+a{
+	color:#000;
+}
+.reference_number a{
+		color:blue;
+}
+
+.pagination {
+    margin: 0 0 20px 0;
+    /* float: right; */
+}
+.pagesummary {
+    vertical-align: top;
+    height: 35px;
+    border: 1px solid #CCC;
+    margin-right: 10px;
+    padding: 7px 15px;
+    background: #FFF;
+    width: 170px;
+    display: inline-block;
+    margin-bottom: 20px;
+}
+.pagination > .active > span, .pagination > .active > a:hover, .pagination > .active > span:hover, .pagination > .active > a:focus, .pagination > .active > span:focus,.pagination .active a{
+    z-index: 2;
+    color: #ffffff;
+    background-color: #171760;
+    border-color: #171760;
+    cursor: default;
+}
+.pagination > li > a:hover, .pagination > li > span:hover, .pagination > li > a:focus, .pagination > li > span:focus {
+    color: #666;
+}
+.pagination {
+    display: inline-block;
+    padding-left: 0;
+    margin: 24px 0;
+    border-radius: 2px;
+}
+.pagination > li {
+    display: inline;
+}
+.pagination > li > a, .pagination > li > span {
+    color: #666;
+}
+.pagination > li > a, .pagination > li > span {
+    position: relative;
+    float: left;
+    padding: 4.5px 14px;
+    line-height: 1.846153846;
+    text-decoration: none;
+    color: #220aa8;
+    background-color: #ffffff;
+    border: 1px solid #dddddd;
+    margin-left: -1px;
+}
+
+.pt25{
+	margin-top: 25px;
+}
+.user_pic_name{
+	display: inline-block;
+	padding-left: 8px;
+}
+.create_newbtn123{
+	margin-left: 15px;
+  text-transform: uppercase;
+  color: black;
+  border: 1px solid;
+  padding: 3px;
+}
+
+.create_newbtn{
+text-transform: uppercase;
+    color: black;
+    border: 1px solid;
+    padding: 3px;
+    position: absolute;
+    float: right;
+	}
+
+.ml112{margin-left: 112px;}
+.ml118{margin-left: 118px;}
+.ml124{margin-left: 124px;}
+.ml138{margin-left: 138px;}
+.ml142{margin-left: 142px;}
+.ml148{margin-left: 148px;}
+.ml131{margin-left: 131px;}
+.ml134{margin-left: 134px;}
+.ml168{margin-left: 168px;}
+.ml177{margin-left: 177px;}
+.ml221{margin-left: 221px;}
+.ml86{margin-left: 86px;}
+.ml110{margin-left: 110px;}
+.ml200{margin-left: 200px;}
+.ml180{margin-left: 180px;}
+.ml128{margin-left: 128px;}
+.ml48{margin-left: 48px;}
+
+.newcls{float: right;margin-top: 25px;}
+.confirm_font{color:red;font-size:18px;}
+.left-menu{width:10px !important;;margin-top:5px; float:left;height:30px;margin-right:25px !important;}
+.left-menu1{width:17px !important;;margin-top:5px; float:left;height:30px;margin-right:25px !important;}
+
+/****** Style Star Rating Widget *****/
+
+.businesspayment .rating {
+  border: none;
+  float: left;
+  padding-inline-end: 125px;
+}
+
+.businesspayment .rating > input { display: none; }
+.businesspayment .rating > label:before {
+  margin: 5px;
+  font-size: 1.25em;
+  font-family: FontAwesome;
+  display: initial;
+  content: "\f005";
+}
+
+.businesspayment .rating > .half:before {
+  content: "\f089";
+  position: absolute;
+}
+
+.businesspayment .rating > label {
+  color: #ddd;
+ float: right;
+}
+
+/***** CSS Magic to Highlight Stars on Hover *****/
+
+.businesspayment .rating > input:checked ~ label, /* show gold star when clicked */
+.businesspayment .rating:not(:checked) > label:hover, /* hover current star */
+.businesspayment .rating:not(:checked) > label:hover ~ label { color: #FFD700;  } /* hover previous stars in list */
+
+.businesspayment .rating > input:checked + label:hover, /* hover current star when changing rating */
+.businesspayment .rating > input:checked ~ label:hover,
+.businesspayment .rating > label:hover ~ input:checked ~ label, /* lighten current selection */
+.businesspayment .rating > input:checked ~ label:hover ~ label { color: #FFED85;  }
+
+/*****************/
+
+.page-title-box .page-title {margin-bottom: 11px;float: left;font-weight: bolder;text-transform: uppercase;/* font-family: 'Roboto', sans-serif; */color: #333;}
+.page-title{font-size:28px}
+.multiselect_select {border-bottom: 1px solid rgba(12, 12, 12, 0.12);}
+.select_box { margin: 0; padding: 0;border-bottom:1px solid #2a2b2d}
+.form .form-group, .form-inline .form-group { padding-top: 16px;}
+.form-group { display: inline-block; width: 100%;}
+@media screen and (-webkit-min-device-pixel-ratio: 0)
+.secllist { min-height: 56px; margin-bottom: 31px !important;}
+.secllist {min-height: 56px;/* margin-bottom: 31px !important; */}
+.checkbox label {
+    display: inline-block;
+    padding-left: 5px;
+    position: relative;
+    font-family: "Sarabun", sans-serif;
+    font-weight: 500;
+    line-height: 17px;
+    background-color: #6c757d;
+    outline: none !important;
+    margin-left: 50%;
+}
+.checkbox-inverse input[type="checkbox"]:checked + label::before {
+  background-color: ##6c757d;
+  border-color: #3b3e47;
+}
+.checkbox-inverse input[type="checkbox"]:checked + label::after {
+  color: #ffffff;
+}
+.checkbox-inverse input[type="checkbox"]:checked + label::before {
+  background-color: ##6c757d;
+  border-color: #3b3e47;
+}
+.checkbox-inverse input[type="checkbox"]:checked + label::after {
+  color: #ffffff;
+}
+.checkbox-inverse {
+  input[type="checkbox"]:checked + label {
+    &::before {
+      background-color: ##6c757d;
+      border-color: $inverse;
+    }
+    &::after {
+      color: $white;
+    }
+  }
+}
+.checkbox label::before{
+        background-color: #d8d4d4 ;
+}
+
+.user_management table tr td:first-child { text-align:center; }
+
+.exhibition_management table tr td:first-child { text-align:center; }
+.select2-container--default .select2-selection--single {
+  #border: 1px solid #495057!important;
+}
+.select2-container--default .select2-selection--single .select2-selection__rendered{
+	border: none !important;
+    padding-left: 0px !important;
+}
+.select2-container--default .select2-selection--single{
+	border: none !important;
+    border-bottom: 1px solid #495057 !important;
+    border-radius: inherit;
+    padding-left: 0px;
+}
+.side-menu{
+	background:#212223 !important;
+}
+
+.table-bordered td, .table-bordered th{color: #000 !important;font-family: "Roboto", sans-serif;font-size: 14px;font-weight: 300;line-height: 15px;}
+
+label {color: #464040;}
+
+.tab-content .active {
+  display: block !important;
+  opacity: 1;
+}
+
+.tab-content > .tab-pane {
+  display: none;
+}
+
+.import_user{
+  margin-left: 10px;
+}
+
+.select_user_file{
+  border-bottom: 0px solid !important;
+  /*display: initial !important;
+  width: 40%;*/
+}
+
+.import_user_btn{
+  padding: 4px 10px !important;
+  margin-top: 10px;
+}

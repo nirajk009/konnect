@@ -1,0 +1,18 @@
+h2.h1.text-white {
+	color:#000!important;
+}
+
+.breadcrumb a.btn-link {
+    color: #000 !important
+	font-weight:bold;
+}
+
+span.text-primary {
+    color: #000!important;
+}
+table.activities tr{
+	border-bottom: 1px solid #ccc;
+}
+.txt-upper{
+	text-transform: uppercase !important;
+}
