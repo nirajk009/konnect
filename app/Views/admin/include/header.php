@@ -48,7 +48,7 @@
     <body>
 
         <!-- Begin page -->
-        <div id="wrapper" class="forced enlarged">
+        <div id="wrapper" class="forced">
 
             <!-- Top Bar Start -->
             <div class="topbar">
